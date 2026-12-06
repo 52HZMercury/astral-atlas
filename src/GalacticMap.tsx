@@ -1,0 +1,671 @@
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { ArrowUpRight, Crosshair, Pause, Play, RotateCcw } from "lucide-react";
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { SceneBoundary, webglAvailable } from "./SolarScene";
+import {
+  auToScene,
+  mapGroups,
+  mapObjects,
+  referenceRingsAU,
+  type PlacedObject,
+} from "./starMap";
+
+const VIEWS = {
+  solar: [0, 6.4, 12.8] as const,
+  stars: [0, 21, 36] as const,
+};
+
+const KIND_LABELS = {
+  sun: "恒星 · 太阳",
+  planet: "行星",
+  star: "邻近恒星",
+  spacecraft: "航天器任务",
+};
+
+function useGlowTexture() {
+  const texture = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext("2d")!;
+    const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gradient.addColorStop(0, "rgba(255,255,255,1)");
+    gradient.addColorStop(0.22, "rgba(255,255,255,.6)");
+    gradient.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(canvas);
+  }, []);
+  useEffect(() => () => texture.dispose(), [texture]);
+  return texture;
+}
+
+function Controls({
+  mode,
+  reset,
+  autoRotate,
+  running,
+}: {
+  mode: "solar" | "stars";
+  reset: number;
+  autoRotate: boolean;
+  running: boolean;
+}) {
+  const { camera, gl, invalidate } = useThree();
+  const controls = useRef<OrbitControls | null>(null);
+  useEffect(() => {
+    const instance = new OrbitControls(camera, gl.domElement);
+    instance.enableDamping = true;
+    instance.dampingFactor = 0.06;
+    instance.enablePan = false;
+    instance.enableZoom = true;
+    instance.rotateSpeed = 0.55;
+    instance.zoomSpeed = 0.85;
+    instance.minDistance = 1.8;
+    instance.maxDistance = 75;
+    instance.autoRotateSpeed = 0.35;
+    const redraw = () => invalidate();
+    instance.addEventListener("change", redraw);
+    controls.current = instance;
+    return () => {
+      controls.current = null;
+      instance.removeEventListener("change", redraw);
+      instance.dispose();
+    };
+  }, [camera, gl, invalidate]);
+  useEffect(() => {
+    const [x, y, z] = VIEWS[mode];
+    camera.position.set(x, y, z);
+    controls.current?.target.set(0, 0, 0);
+    controls.current?.update();
+    invalidate();
+  }, [camera, invalidate, mode, reset]);
+  useEffect(() => {
+    if (controls.current) controls.current.autoRotate = autoRotate && running;
+  }, [autoRotate, running]);
+  useFrame(() => controls.current?.update());
+  return null;
+}
+
+function Starfield() {
+  const positions = useMemo(() => {
+    const points = new Float32Array(1500 * 3);
+    for (let i = 0; i < 1500; i++) {
+      const a = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
+      const b = Math.sin(i * 39.346 + 11.135) * 24634.6345;
+      const u = a - Math.floor(a);
+      const v = b - Math.floor(b);
+      const theta = u * Math.PI * 2;
+      const phi = Math.acos(2 * v - 1);
+      const radius = 65 + (i % 7) * 7;
+      points[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+      points[i * 3 + 1] = radius * Math.cos(phi);
+      points[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+    }
+    return points;
+  }, []);
+  return (
+    <points>
+      <bufferGeometry>
+        <bufferAttribute
+          attach="attributes-position"
+          args={[positions, 3]}
+        />
+      </bufferGeometry>
+      <pointsMaterial
+        color="#91a3b6"
+        size={0.24}
+        sizeAttenuation
+        transparent
+        opacity={0.55}
+        depthWrite={false}
+      />
+    </points>
+  );
+}
+
+function Ring({
+  radius,
+  color,
+  opacity,
+  width = 0.008,
+}: {
+  radius: number;
+  color: string;
+  opacity: number;
+  width?: number;
+}) {
+  return (
+    <mesh rotation={[-Math.PI / 2, 0, 0]}>
+      <ringGeometry
+        args={[Math.max(radius - width, 0.01), radius + width, 180]}
+      />
+      <meshBasicMaterial
+        color={color}
+        transparent
+        opacity={opacity}
+        side={THREE.DoubleSide}
+        depthWrite={false}
+      />
+    </mesh>
+  );
+}
+
+function Body({
+  object,
+  selected,
+  hovered,
+  glow,
+  onSelect,
+  onHover,
+}: {
+  object: PlacedObject;
+  selected: string;
+  hovered: string | null;
+  glow: THREE.Texture;
+  onSelect: (id: string) => void;
+  onHover: (id: string | null) => void;
+}) {
+  const { id, kind, size, color, position } = object;
+  const isSun = kind === "sun";
+  const isStar = kind === "star";
+  const isCraft = kind === "spacecraft";
+  const highlighted = selected === id || hovered === id;
+  return (
+    <group
+      position={position}
+      onClick={(event) => {
+        event.stopPropagation();
+        onSelect(id);
+      }}
+      onPointerOver={(event) => {
+        event.stopPropagation();
+        onHover(id);
+      }}
+      onPointerOut={(event) => {
+        event.stopPropagation();
+        onHover(null);
+      }}
+    >
+      <mesh raycast={() => {}}>
+        {isCraft ? (
+          <octahedronGeometry args={[size * 1.25]} />
+        ) : (
+          <sphereGeometry args={[size, 24, 18]} />
+        )}
+        {isSun || isStar || isCraft ? (
+          <meshBasicMaterial color={color} />
+        ) : (
+          <meshStandardMaterial color={color} roughness={0.86} />
+        )}
+      </mesh>
+      {(isSun || isStar) && (
+        <sprite scale={[size * 6, size * 6, 1]} raycast={() => {}}>
+          <spriteMaterial
+            map={glow}
+            color={color}
+            transparent
+            opacity={isSun ? 0.9 : 0.55}
+            depthWrite={false}
+            blending={THREE.AdditiveBlending}
+          />
+        </sprite>
+      )}
+      {isCraft && (
+        <sprite scale={[0.52, 0.52, 1]} raycast={() => {}}>
+          <spriteMaterial
+            map={glow}
+            color={color}
+            transparent
+            opacity={0.5}
+            depthWrite={false}
+            blending={THREE.AdditiveBlending}
+          />
+        </sprite>
+      )}
+      {id === "saturn" && (
+        <mesh rotation={[Math.PI / 2.4, 0.2, 0]} raycast={() => {}}>
+          <ringGeometry args={[size * 1.45, size * 2.15, 64]} />
+          <meshBasicMaterial
+            color="#c8b898"
+            side={THREE.DoubleSide}
+            transparent
+            opacity={0.65}
+          />
+        </mesh>
+      )}
+      {highlighted && (
+        <sprite
+          scale={[size * 7 + 0.45, size * 7 + 0.45, 1]}
+          raycast={() => {}}
+        >
+          <spriteMaterial
+            map={glow}
+            color={selected === id ? "#e06236" : "#9cb4c9"}
+            transparent
+            opacity={selected === id ? 0.9 : 0.45}
+            depthWrite={false}
+            depthTest={false}
+            blending={THREE.AdditiveBlending}
+          />
+        </sprite>
+      )}
+      <mesh>
+        <sphereGeometry args={[Math.max(size * 2.6, 0.24), 12, 8]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
+function LabelProjector({
+  labels,
+  selected,
+  hovered,
+  mode,
+}: {
+  labels: RefObject<Record<string, HTMLButtonElement | null>>;
+  selected: string;
+  hovered: string | null;
+  mode: "solar" | "stars";
+}) {
+  const { camera, size } = useThree();
+  const vector = useMemo(() => new THREE.Vector3(), []);
+  const ordered = useMemo(() => {
+    const rank = (object: PlacedObject) =>
+      object.id === selected
+        ? 0
+        : object.id === hovered
+          ? 1
+          : object.kind === "star"
+            ? 2
+            : object.kind === "spacecraft"
+              ? 3
+              : 4;
+    return [...mapObjects].sort((a, b) => rank(a) - rank(b));
+  }, [selected, hovered]);
+  useFrame(() => {
+    const accepted: [number, number][] = [];
+    for (const object of ordered) {
+      const element = labels.current?.[object.id];
+      if (!element) continue;
+      if (mode === "solar" && object.kind === "star") {
+        element.style.opacity = "0";
+        element.style.pointerEvents = "none";
+        continue;
+      }
+      const projected = vector
+        .set(...object.position)
+        .project(camera);
+      const x = (projected.x * 0.5 + 0.5) * size.width;
+      const y = (-projected.y * 0.5 + 0.5) * size.height;
+      const inView =
+        projected.z < 1 &&
+        x > -40 &&
+        x < size.width + 40 &&
+        y > -20 &&
+        y < size.height + 20;
+      const important = object.id === selected || object.id === hovered;
+      const collides =
+        !important &&
+        accepted.some(
+          ([ax, ay]) => Math.abs(ax - x) < 78 && Math.abs(ay - y) < 17,
+        );
+      const show = inView && !collides;
+      element.style.opacity = show ? "1" : "0";
+      element.style.pointerEvents = show ? "auto" : "none";
+      if (show) {
+        accepted.push([x, y]);
+        element.style.transform = `translate3d(${Math.min(x + 9, size.width - 84)}px, ${y}px, 0) translateY(-50%)`;
+      }
+    }
+  });
+  return null;
+}
+
+function Scene({
+  selected,
+  hovered,
+  autoRotate,
+  reset,
+  mode,
+  running,
+  labels,
+  onSelect,
+  onHover,
+}: {
+  selected: string;
+  hovered: string | null;
+  autoRotate: boolean;
+  reset: number;
+  mode: "solar" | "stars";
+  running: boolean;
+  labels: RefObject<Record<string, HTMLButtonElement | null>>;
+  onSelect: (id: string) => void;
+  onHover: (id: string | null) => void;
+}) {
+  const glow = useGlowTexture();
+  return (
+    <>
+      <ambientLight intensity={1.05} />
+      <pointLight position={[0, 0, 0]} intensity={65} decay={1.2} color="#ffd9a6" />
+      <directionalLight position={[8, 10, 6]} intensity={0.8} />
+      <Starfield />
+      {referenceRingsAU.map((au) => (
+        <Ring
+          key={au}
+          radius={auToScene(au)}
+          color="#2b3d4d"
+          opacity={0.34}
+        />
+      ))}
+      {mapObjects
+        .filter((object) => object.kind === "planet")
+        .map((object) => (
+          <Ring
+            key={`orbit-${object.id}`}
+            radius={object.sceneRadius}
+            color={selected === object.id ? "#a05c42" : "#3d5368"}
+            opacity={selected === object.id ? 0.9 : 0.55}
+            width={selected === object.id ? 0.012 : 0.007}
+          />
+        ))}
+      <Ring radius={auToScene(120)} color="#7c412c" opacity={0.7} width={0.014} />
+      {mapObjects
+        .filter((object) => mode === "stars" || object.kind !== "star")
+        .map((object) => (
+          <Body
+            key={object.id}
+            object={object}
+            selected={selected}
+            hovered={hovered}
+            glow={glow}
+            onSelect={onSelect}
+            onHover={onHover}
+          />
+        ))}
+      <LabelProjector
+        labels={labels}
+        selected={selected}
+        hovered={hovered}
+        mode={mode}
+      />
+      <Controls
+        mode={mode}
+        reset={reset}
+        autoRotate={autoRotate}
+        running={running}
+      />
+    </>
+  );
+}
+
+function Unavailable() {
+  return (
+    <div className="map-unavailable">
+      <Crosshair size={22} />
+      <p>当前环境无法启用 WebGL 三维视图。</p>
+      <span>仍可使用右侧索引浏览天体与任务档案。</span>
+    </div>
+  );
+}
+
+function shortMeta(object: PlacedObject) {
+  if (object.kind === "sun") return "中心";
+  return object.meta.split(" · ")[0];
+}
+
+export default function GalacticMap() {
+  const [selectedId, setSelectedId] = useState("earth");
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [mode, setMode] = useState<"solar" | "stars">("solar");
+  const [reset, setReset] = useState(0);
+  const [autoRotate, setAutoRotate] = useState(
+    () => !matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  const [webgl, setWebgl] = useState(webglAvailable);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const labels = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [visible, setVisible] = useState(true);
+  const [tabVisible, setTabVisible] = useState(!document.hidden);
+  const running = visible && tabVisible;
+  const selected =
+    mapObjects.find((object) => object.id === selectedId) ?? mapObjects[0];
+  const selectObject = (id: string) => {
+    setSelectedId(id);
+    if (mode === "solar" && mapObjects.find((object) => object.id === id)?.kind === "star")
+      setMode("stars");
+  };
+
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) =>
+      setVisible(entry.isIntersecting),
+    );
+    if (stageRef.current) observer.observe(stageRef.current);
+    const change = () => setTabVisible(!document.hidden);
+    document.addEventListener("visibilitychange", change);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", change);
+    };
+  }, []);
+
+  return (
+    <div className="map-page shell">
+      <header className="map-page-head">
+        <span className="eyebrow">
+          <span className="tiny-line" /> 3D NEIGHBOURHOOD
+        </span>
+        <h1>
+          把太阳系，放进
+          <span className="accent">邻近恒星之间。</span>
+        </h1>
+        <p>
+          拖动旋转、滚轮缩放，点击天体或右侧索引查看资料。径向距离采用对数压缩，
+          天体大小、轨道角度与航天器位置为教学示意，不是实时星历。
+        </p>
+      </header>
+
+      <div className="map-layout">
+        <div
+          className="map-stage"
+          ref={stageRef}
+          data-hovering={hovered ? "" : undefined}
+        >
+          {webgl ? (
+            <SceneBoundary
+              fallback={<Unavailable />}
+              onFailure={() => setWebgl(false)}
+            >
+              <Canvas
+                frameloop={running ? "always" : "demand"}
+                dpr={[1, 1.8]}
+                camera={{
+                  position: [0, 6.4, 12.8],
+                  fov: 48,
+                  near: 0.1,
+                  far: 240,
+                }}
+                fallback={<Unavailable />}
+                onCreated={({ gl }) => {
+                  gl.domElement.addEventListener(
+                    "webglcontextlost",
+                    () => setWebgl(false),
+                    { once: true },
+                  );
+                }}
+              >
+                <Scene
+                  selected={selectedId}
+                  hovered={hovered}
+                  autoRotate={autoRotate}
+                  reset={reset}
+                  mode={mode}
+                  running={running}
+                  labels={labels}
+                  onSelect={selectObject}
+                  onHover={setHovered}
+                />
+              </Canvas>
+            </SceneBoundary>
+          ) : (
+            <Unavailable />
+          )}
+
+          {webgl && (
+            <>
+              <div className="map-toolbar">
+                <div
+                  className="map-view-switch"
+                  role="group"
+                  aria-label="切换三维视角"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={mode === "solar"}
+                    onClick={() => setMode("solar")}
+                  >
+                    太阳系
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={mode === "stars"}
+                    onClick={() => setMode("stars")}
+                  >
+                    邻近恒星
+                  </button>
+                </div>
+                <div className="map-stage-actions">
+                  <button
+                    type="button"
+                    aria-label={autoRotate ? "暂停自动旋转" : "开启自动旋转"}
+                    aria-pressed={autoRotate}
+                    onClick={() => setAutoRotate(!autoRotate)}
+                  >
+                    {autoRotate ? <Pause size={15} /> : <Play size={15} />}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="重置视角"
+                    onClick={() => setReset((value) => value + 1)}
+                  >
+                    <RotateCcw size={15} />
+                  </button>
+                </div>
+              </div>
+              <div className="map-labels" aria-hidden="true">
+                {mapObjects.map((object) => (
+                  <button
+                    key={object.id}
+                    type="button"
+                    tabIndex={-1}
+                    ref={(element) => {
+                      labels.current[object.id] = element;
+                    }}
+                    className={`map-label ${selectedId === object.id ? "is-selected" : ""}`}
+                    onClick={() => selectObject(object.id)}
+                  >
+                    <i style={{ background: object.color }} />
+                    {object.name}
+                  </button>
+                ))}
+              </div>
+              <div className="map-legend">
+                <span>
+                  <i className="legend-orbit" />
+                  行星轨道
+                </span>
+                <span>
+                  <i className="legend-star" />
+                  邻近恒星
+                </span>
+                <span>
+                  <i className="legend-craft" />
+                  航天器
+                </span>
+                <span>
+                  <i className="legend-heliopause" />
+                  日球层顶约 120 AU
+                </span>
+                <span className="legend-note">
+                  拖拽旋转 · 滚轮缩放 · 参考环 1–100,000 AU
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+
+        <aside className="map-side">
+          <article className="map-focus">
+            <div className="map-focus-top">
+              <span className="micro">{KIND_LABELS[selected.kind]}</span>
+              <span
+                className="map-dot"
+                style={{ background: selected.color }}
+                aria-hidden="true"
+              />
+            </div>
+            <h2>{selected.name}</h2>
+            <span className="map-en">{selected.en}</span>
+            <p className="map-meta">{selected.meta}</p>
+            <p className="map-description">{selected.description}</p>
+            {selected.link && (
+              <a
+                className="text-link"
+                href={selected.link.href}
+                {...(selected.link.external
+                  ? { target: "_blank", rel: "noreferrer" }
+                  : {})}
+              >
+                {selected.link.label} <ArrowUpRight size={15} />
+              </a>
+            )}
+          </article>
+
+          <nav className="map-index" aria-label="三维星图天体索引">
+            {mapGroups.map((group) => (
+              <section key={group.title}>
+                <h3>
+                  {group.title} <span>{group.items.length}</span>
+                </h3>
+                {group.items.map((object) => (
+                  <button
+                    key={object.id}
+                    type="button"
+                    aria-pressed={selectedId === object.id}
+                    onClick={() => selectObject(object.id)}
+                  >
+                    <span
+                      className="map-dot"
+                      style={{ background: object.color }}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {object.name}
+                      <small>{object.en}</small>
+                    </span>
+                    <span className="map-item-meta">{shortMeta(object)}</span>
+                  </button>
+                ))}
+              </section>
+            ))}
+          </nav>
+        </aside>
+      </div>
+
+      <p className="map-source">
+        行星数据来自{" "}
+        <a
+          href="https://nssdc.gsfc.nasa.gov/planetary/factsheet/"
+          target="_blank"
+          rel="noreferrer"
+        >
+          NASA Planetary Fact Sheet
+        </a>
+        ；恒星距离、坐标与光谱型参考 NASA、ESA 与 Gaia 公开资料；航天器位置取任务节点与近年距离的
+        近似值，参考资料见对应任务档案。本图为教学示意，不用于导航或实时观测。
+      </p>
+    </div>
+  );
+}

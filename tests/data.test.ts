@@ -5,6 +5,14 @@ import { constellationCatalog, seasons } from "../src/constellationCatalog.ts";
 import { constellationStories } from "../src/constellationStories.ts";
 import { constellationStoryDetails } from "../src/constellationStoryDetails.ts";
 import { constellationSketches } from "../src/constellationSketches.ts";
+import {
+  AU_PER_LY,
+  auToScene,
+  mapObjects,
+  nearbyStars,
+  raDecToEcliptic,
+  starPosition,
+} from "../src/starMap.ts";
 test("NOAA records normalize UTC, sort, deduplicate, preserve zero and reject invalid values", () => {
   assert.deepEqual(
     parseKp([
@@ -125,4 +133,21 @@ test("every constellation has a connected-line cover within the viewport", () =>
     }
   }
   assert.equal(components, 2);
+});
+
+test("3D map keeps star distances and directions consistent on one log scale", () => {
+  assert.equal(nearbyStars.length, 15);
+  assert.ok(nearbyStars.every((star, i) => i === 0 || star.ly >= nearbyStars[i - 1].ly));
+  assert.ok(auToScene(1) < auToScene(10) && auToScene(10) < auToScene(100_000));
+  const origin = raDecToEcliptic(0, 0);
+  assert.ok(Math.abs(origin.lon) < 1e-12 && Math.abs(origin.lat) < 1e-12);
+  const north = raDecToEcliptic(0, 90);
+  assert.ok(Math.abs(north.lat - (90 - 23.4392911) * (Math.PI / 180)) < 1e-9);
+  assert.equal(new Set(mapObjects.map((object) => object.id)).size, mapObjects.length);
+  for (const star of nearbyStars) {
+    const placed = starPosition(star.ly, star.ra, star.dec);
+    const radius = Math.hypot(...placed);
+    assert.ok(Math.abs(radius - auToScene(star.ly * AU_PER_LY)) < 1e-9, star.id);
+  }
+  assert.equal(mapObjects.filter((object) => object.kind === "spacecraft").length, 9);
 });

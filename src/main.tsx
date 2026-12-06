@@ -23,6 +23,7 @@ import { articles, AU_SOURCE, NASA_FACTS, planets, toAU } from "./data";
 import Observatory from "./Observatory";
 import { ArchiveBrowser, ArchiveReader } from "./Archive";
 const SolarScene = lazy(() => import("./SolarScene"));
+const GalacticMap = lazy(() => import("./GalacticMap"));
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(
@@ -68,6 +69,7 @@ function App() {
     articles.findIndex((article) => article.slug === "orion"),
   );
   const articleRoute = hash.startsWith("#/articles/");
+  const mapRoute = hash === "#/map";
   const article = articleRoute
     ? articles.find((a) => `#/articles/${a.slug}` === hash)
     : undefined;
@@ -82,7 +84,9 @@ function App() {
   useEffect(() => {
     document.title = article
       ? `${article.title.replace("\n", "")} | 星序`
-      : "星序 · Astral Atlas | 让宇宙有迹可循";
+      : mapRoute
+        ? "三维星图 | 星序"
+        : "星序 · Astral Atlas | 让宇宙有迹可循";
     if (hash.startsWith("#/") || !hash)
       window.scrollTo({ top: 0, behavior: "instant" });
     else
@@ -141,6 +145,7 @@ function App() {
           </a>
           <nav aria-label="主导航" className={menu ? "nav open" : "nav"}>
             <a href="#solar-system">太阳系图谱</a>
+            <a href="#/map">三维星图</a>
             <a href="#knowledge">宇宙知识</a>
             <a href="#observatory">观测数据</a>
             <a href="#reading">天文档案</a>
@@ -172,6 +177,12 @@ function App() {
               </a>
             </div>
           )
+        ) : mapRoute ? (
+          <Suspense
+            fallback={<div className="map-loading shell">三维星图载入中…</div>}
+          >
+            <GalacticMap />
+          </Suspense>
         ) : (
           <>
             <section className="hero shell">

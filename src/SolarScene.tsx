@@ -169,7 +169,13 @@ function FlatSolar({
     </div>
   );
 }
-class SceneBoundary extends Component<
+export function webglAvailable() {
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("webgl2");
+  context?.getExtension("WEBGL_lose_context")?.loseContext();
+  return Boolean(context);
+}
+export class SceneBoundary extends Component<
   { children: ReactNode; fallback: ReactNode; onFailure: () => void },
   { failed: boolean }
 > {
@@ -197,12 +203,7 @@ export default function SolarScene({
   running: boolean;
   onFallback: (fallback: boolean) => void;
 }) {
-  const [available, setAvailable] = useState(() => {
-    const canvas = document.createElement("canvas");
-    const context = canvas.getContext("webgl2");
-    context?.getExtension("WEBGL_lose_context")?.loseContext();
-    return Boolean(context);
-  });
+  const [available, setAvailable] = useState(webglAvailable);
   useEffect(() => onFallback(!available), [available, onFallback]);
   const fallback = <FlatSolar selected={selected} onSelect={onSelect} />;
   if (!available) return fallback;

@@ -1485,3 +1485,416 @@ footer > a:last-child {
     min-height: 44px;
   }
 }
+
+/* 3D neighbourhood map */
+.map-loading {
+  min-height: 60vh;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-family: "JetBrains Mono", "Microsoft YaHei", monospace;
+  font-size: 12px;
+}
+.map-page {
+  padding-top: 52px;
+  padding-bottom: 76px;
+}
+.map-page-head {
+  max-width: 800px;
+}
+.map-page-head h1 {
+  font-size: clamp(34px, 4.2vw, 56px);
+  line-height: 1.3;
+  letter-spacing: -0.045em;
+}
+.map-page-head p {
+  max-width: 660px;
+  margin-top: 20px;
+  color: #9ca9b7;
+  font-size: 15px;
+}
+.map-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 24px;
+  align-items: start;
+  margin-top: 34px;
+}
+.map-stage {
+  position: relative;
+  height: clamp(470px, 68vh, 720px);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: radial-gradient(circle at 30% 20%, #0c141d, #070b11 70%);
+  cursor: grab;
+}
+.map-stage:active {
+  cursor: grabbing;
+}
+.map-stage[data-hovering] {
+  cursor: pointer;
+}
+.map-stage canvas {
+  display: block;
+  touch-action: none;
+}
+.map-toolbar {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  right: 14px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+.map-toolbar > * {
+  pointer-events: auto;
+}
+.map-view-switch {
+  display: flex;
+  border: 1px solid var(--line);
+  background: #0a0f16d9;
+}
+.map-view-switch button {
+  border: 0;
+  background: transparent;
+  color: #8fa0b0;
+  padding: 8px 13px;
+  font-family: "JetBrains Mono", "Microsoft YaHei", monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+.map-view-switch button[aria-pressed="true"] {
+  background: #1b2733;
+  color: #f0f4f8;
+}
+.map-stage-actions {
+  display: flex;
+  gap: 8px;
+}
+.map-stage-actions button {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  background: #0a0f16d9;
+}
+.map-stage-actions button:hover {
+  background: #1b2733;
+}
+.map-labels {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+.map-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px 3px 6px;
+  border: 1px solid transparent;
+  background: #080c12b8;
+  color: #c7d2dd;
+  font-family: "JetBrains Mono", "Microsoft YaHei", monospace;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.map-label.is-selected {
+  border-color: #8a4a33;
+  background: #140f0de6;
+  color: #fff;
+}
+.map-label:hover {
+  border-color: #4a5c6d;
+}
+.map-label i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.map-legend {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 14px;
+  max-width: max-content;
+  padding: 8px 10px;
+  border: 1px solid #1c2732;
+  background: #080c12c7;
+  color: #8c9cab;
+  font-family: "JetBrains Mono", "Microsoft YaHei", monospace;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+.map-legend span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.map-legend i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.map-legend .legend-orbit {
+  border: 1px solid #587086;
+  background: transparent;
+}
+.map-legend .legend-star {
+  background: #ffd39c;
+}
+.map-legend .legend-craft {
+  border-radius: 0;
+  background: #e06236;
+  transform: rotate(45deg);
+}
+.map-legend .legend-heliopause {
+  border: 1px solid #b06a4b;
+  background: transparent;
+}
+.map-legend .legend-note {
+  color: #667584;
+}
+.map-side {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.map-focus {
+  padding: 22px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, #0e151d, #0a0f15);
+}
+.map-focus-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.map-focus h2 {
+  font-size: 28px;
+  letter-spacing: -0.02em;
+}
+.map-en {
+  display: block;
+  margin-top: 5px;
+  color: #7f909f;
+  font-family: "JetBrains Mono", "Microsoft YaHei", monospace;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+}
+.map-meta {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: #c69a6b;
+  font-family: "JetBrains Mono", "Microsoft YaHei", monospace;
+  font-size: 10px;
+  line-height: 1.7;
+}
+.map-description {
+  margin: 12px 0 16px;
+  color: #a3b0bd;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.map-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.map-index h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  color: #7f909f;
+  font-family: "JetBrains Mono", "Microsoft YaHei", monospace;
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+}
+.map-index h3 span {
+  color: #556574;
+}
+.map-index section + section {
+  margin-top: 18px;
+}
+.map-index section > button {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 2px;
+  border: 0;
+  border-bottom: 1px solid #151e27;
+  background: transparent;
+  color: #aab6c2;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.map-index section > button:hover {
+  background: #101820;
+}
+.map-index section > button[aria-pressed="true"] {
+  background: #141d26;
+  color: #fff;
+}
+.map-index button small {
+  display: block;
+  margin-top: 2px;
+  color: #687887;
+  font-family: "JetBrains Mono", "Microsoft YaHei", monospace;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+}
+.map-item-meta {
+  color: #7d8d9c;
+  font-family: "JetBrains Mono", "Microsoft YaHei", monospace;
+  font-size: 9px;
+  white-space: nowrap;
+}
+.map-unavailable {
+  height: 100%;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 30px;
+  color: #8b9aa8;
+  text-align: center;
+}
+.map-unavailable p {
+  font-size: 14px;
+}
+.map-unavailable span {
+  font-family: "JetBrains Mono", "Microsoft YaHei", monospace;
+  font-size: 10px;
+}
+.map-source {
+  max-width: 980px;
+  margin-top: 22px;
+  color: #7d8c9b;
+  font-family: "JetBrains Mono", "Microsoft YaHei", monospace;
+  font-size: 10px;
+  line-height: 1.9;
+}
+.map-source a {
+  border-bottom: 1px solid #41505e;
+}
+@media (max-width: 1100px) {
+  .header-action {
+    display: none;
+  }
+  .map-layout {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+  .map-page {
+    padding-top: 40px;
+  }
+}
+@media (max-width: 767px) {
+  .map-page {
+    padding-top: 34px;
+    padding-bottom: 54px;
+  }
+  .map-page-head h1 {
+    font-size: clamp(30px, 8vw, 44px);
+  }
+  .map-page-head p {
+    font-size: 14px;
+  }
+  .map-layout {
+    grid-template-columns: 1fr;
+    gap: 18px;
+    margin-top: 24px;
+  }
+  .map-stage {
+    height: 430px;
+  }
+  .map-toolbar {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+  }
+  .map-view-switch button {
+    padding: 8px 10px;
+    font-size: 9px;
+  }
+  .map-stage-actions button {
+    width: 36px;
+    height: 36px;
+  }
+  .map-legend {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    padding: 6px 8px;
+    font-size: 8px;
+    gap: 4px 10px;
+  }
+  .map-legend .legend-note {
+    display: none;
+  }
+  .map-label {
+    font-size: 9px;
+  }
+  .map-focus {
+    padding: 18px;
+  }
+  .map-focus h2 {
+    font-size: 24px;
+  }
+}
+@media (min-width: 768px) {
+  .map-side {
+    position: sticky;
+    top: 104px;
+    max-height: calc(100vh - 126px);
+    overflow: hidden;
+  }
+  .map-index {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: #2a3947 transparent;
+  }
+}
+@media (max-width: 767px) {
+  .map-side {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .map-index {
+    overflow: visible;
+    padding-right: 0;
+  }
+}

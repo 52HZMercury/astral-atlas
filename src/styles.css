@@ -1923,3 +1923,18 @@ footer > a:last-child {
   background: #ffcf87;
   box-shadow: 0 0 6px #ffcf87;
 }
+.map-focus-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+.map-focus-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.map-focus-button:hover {
+  color: #e99372;
+}

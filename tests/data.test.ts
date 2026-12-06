@@ -178,4 +178,8 @@ test("3D map uses true linear distances, spectral colours and complete star data
   assert.ok(Math.abs(saturn.size / earth.size - 120536 / 12756) < 1e-9);
   assert.ok(Math.abs(mercury.size / earth.size - 4879 / 12756) < 1e-9);
   assert.ok(jupiter.size > earth.size && earth.size > mercury.size);
+  assert.ok(Math.abs(earth.size - 6378 / 149597870.7) < 1e-12);
+  assert.ok(Math.abs(jupiter.size - 71492 / 149597870.7) < 1e-12);
+  const sun = mapObjects.find((o) => o.id === "sun")!;
+  assert.ok(Math.abs(sun.size - 696340 / 149597870.7) < 1e-12);
 });

@@ -60,12 +60,19 @@ function Controls({
   autoRotate,
   running,
   zoomCommand,
+  focusCommand,
 }: {
   mode: MapMode;
   reset: number;
   autoRotate: boolean;
   running: boolean;
   zoomCommand: { seq: number; factor: number };
+  focusCommand: {
+    seq: number;
+    position: [number, number, number];
+    radius: number;
+    distance: number;
+  };
 }) {
   const { camera, gl, invalidate } = useThree();
   const controls = useRef<OrbitControls | null>(null);
@@ -117,6 +124,25 @@ function Controls({
     instance.update();
     invalidate();
   }, [camera, invalidate, zoomCommand]);
+  useEffect(() => {
+    if (focusCommand.seq === 0) return;
+    const instance = controls.current;
+    if (!instance) return;
+    const target = new THREE.Vector3(...focusCommand.position);
+    const radius = focusCommand.radius;
+    const distance = Math.max(focusCommand.distance, 1e-7);
+    camera.position.copy(target).add(
+      new THREE.Vector3(0.5, 0.35, 1).normalize().multiplyScalar(distance),
+    );
+    camera.near = Math.max(radius * 0.05, 1e-9);
+    camera.far = Math.max(3000, distance * 1000);
+    camera.updateProjectionMatrix();
+    instance.target.copy(target);
+    instance.minDistance = Math.max(radius * 1.5, 1e-9);
+    instance.maxDistance = Math.max(distance * 1e4, 1);
+    instance.update();
+    invalidate();
+  }, [camera, focusCommand, invalidate]);
   useEffect(() => {
     if (controls.current) controls.current.autoRotate = autoRotate && running;
   }, [autoRotate, running]);
@@ -216,24 +242,31 @@ function Body({
   onSelect: (id: string) => void;
   onHover: (id: string | null) => void;
 }) {
-  const group = useRef<THREE.Group>(null);
   const { id, kind, radius, color, position } = object;
+  const halo = useRef<THREE.Sprite>(null);
+  const marker = useRef<THREE.Mesh>(null);
+  const craftGlow = useRef<THREE.Sprite>(null);
+  const world = useMemo(() => new THREE.Vector3(...position), [position]);
   const isSun = kind === "sun";
   const isStar = kind === "star";
   const isCraft = kind === "spacecraft";
   const highlighted = selected === id || hovered === id;
-  const glowScale = radius * (isSun ? (mode === "stars" ? 5 : 120) : 5);
+  const glowScale = radius * (isSun ? (mode === "stars" ? 5 : 30) : 5);
   useFrame(({ camera }) => {
-    if (!group.current) return;
-    const scale =
-      mode === "stars"
-        ? 1
-        : THREE.MathUtils.clamp(camera.position.length() / 6, 1, 8);
-    group.current.scale.setScalar(scale);
+    const distance = camera.position.distanceTo(world);
+    if (halo.current) {
+      halo.current.scale.setScalar(
+        Math.max(distance * 0.02, radius * 4),
+      );
+    }
+    if (isCraft && marker.current && craftGlow.current) {
+      const scale = Math.max((distance * 0.004) / radius, 1e-6);
+      marker.current.scale.setScalar(scale);
+      craftGlow.current.scale.setScalar(radius * 4 * scale);
+    }
   });
   return (
     <group
-      ref={group}
       position={position}
       onClick={(event) => {
         event.stopPropagation();
@@ -248,7 +281,7 @@ function Body({
         onHover(null);
       }}
     >
-      <mesh raycast={() => {}}>
+      <mesh ref={marker} raycast={() => {}}>
         {isCraft ? (
           <octahedronGeometry args={[radius * 1.25]} />
         ) : (
@@ -273,7 +306,7 @@ function Body({
         </sprite>
       )}
       {isCraft && (
-        <sprite scale={[radius * 6, radius * 6, 1]} raycast={() => {}}>
+        <sprite ref={craftGlow} scale={[radius * 4, radius * 4, 1]} raycast={() => {}}>
           <spriteMaterial
             map={glow}
             color={color}
@@ -296,14 +329,7 @@ function Body({
         </mesh>
       )}
       {highlighted && (
-        <sprite
-          scale={[
-            mode === "stars" ? 0.6 : 0.16,
-            mode === "stars" ? 0.6 : 0.16,
-            1,
-          ]}
-          raycast={() => {}}
-        >
+        <sprite ref={halo} scale={[1, 1, 1]} raycast={() => {}}>
           <spriteMaterial
             map={glow}
             color={selected === id ? "#e06236" : "#9cb4c9"}
@@ -316,7 +342,7 @@ function Body({
         </sprite>
       )}
       <mesh>
-        <sphereGeometry args={[Math.max(radius * 2.6, 0.05), 12, 8]} />
+        <sphereGeometry args={[Math.max(radius * 2.6, 1e-6), 12, 8]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
     </group>
@@ -415,6 +441,7 @@ function Scene({
   reset,
   running,
   zoomCommand,
+  focusCommand,
   labels,
   onSelect,
   onHover,
@@ -427,6 +454,12 @@ function Scene({
   reset: number;
   running: boolean;
   zoomCommand: { seq: number; factor: number };
+  focusCommand: {
+    seq: number;
+    position: [number, number, number];
+    radius: number;
+    distance: number;
+  };
   labels: RefObject<Record<string, HTMLButtonElement | null>>;
   onSelect: (id: string) => void;
   onHover: (id: string | null) => void;
@@ -485,6 +518,7 @@ function Scene({
         autoRotate={autoRotate}
         running={running}
         zoomCommand={zoomCommand}
+        focusCommand={focusCommand}
       />
     </>
   );
@@ -511,6 +545,12 @@ export default function GalacticMap() {
   const [mode, setMode] = useState<MapMode>("inner");
   const [reset, setReset] = useState(0);
   const [zoomCommand, setZoomCommand] = useState({ seq: 0, factor: 1 });
+  const [focusCommand, setFocusCommand] = useState({
+    seq: 0,
+    position: [0, 0, 0] as [number, number, number],
+    radius: 1,
+    distance: 1,
+  });
   const [showStarNames, setShowStarNames] = useState(false);
   const [autoRotate, setAutoRotate] = useState(
     () => !matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -540,6 +580,30 @@ export default function GalacticMap() {
   };
   const zoomBy = (factor: number) =>
     setZoomCommand((command) => ({ seq: command.seq + 1, factor }));
+  const focusSelected = () => {
+    const target = selected;
+    const targetMode: MapMode =
+      target.kind === "star"
+        ? "stars"
+        : target.kind === "sun"
+          ? "inner"
+          : target.au <= 2.5
+            ? "inner"
+            : target.au <= 40
+              ? "outer"
+              : "heliosphere";
+    const position =
+      targetMode === "stars" ? target.stellar : target.solar;
+    if (!position) return;
+    setMode(targetMode);
+    setFocusCommand((command) => ({
+      seq: command.seq + 1,
+      position,
+      radius: target.size,
+      distance:
+        target.kind === "planet" ? 0.0025 : Math.max(target.size * 6, 1e-7),
+    }));
+  };
 
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) =>
@@ -565,9 +629,9 @@ export default function GalacticMap() {
           <span className="accent">邻近恒星之间。</span>
         </h1>
         <p>
-          拖动旋转，滚轮或按钮缩放，点击天体或右侧索引查看资料。轨道距离与恒星距离按真实比例绘制；
-          行星尺寸按真实相对大小整体放大显示，太阳以光晕示意；轨道角度与航天器位置为教学示意，
-          恒星颜色按光谱型近似。
+          拖动旋转，滚轮或按钮缩放，点击天体或右侧索引查看资料。轨道距离、太阳与行星尺寸均按真实
+          比例绘制；总览下行星非常小，选中后点「聚焦查看」观察细节，行星聚焦采用同一取景距离，
+          便于比较大小。轨道角度、恒星与航天器标记为显示示意，恒星颜色按光谱型近似。
         </p>
       </header>
 
@@ -610,6 +674,7 @@ export default function GalacticMap() {
                   reset={reset}
                   running={running}
                   zoomCommand={zoomCommand}
+                  focusCommand={focusCommand}
                   labels={labels}
                   onSelect={selectObject}
                   onHover={setHovered}
@@ -749,7 +814,7 @@ export default function GalacticMap() {
                       日球层顶约 120 AU
                     </span>
                     <span className="legend-note">
-                      参考环 1 / 10 / 100 AU · 行星尺寸按真实比例放大
+                      参考环 1 / 10 / 100 AU · 行星与轨道均为真实比例
                     </span>
                   </>
                 )}
@@ -773,17 +838,26 @@ export default function GalacticMap() {
             <span className="map-en">{selected.en}</span>
             <p className="map-meta">{selected.meta}</p>
             <p className="map-description">{selected.description}</p>
-            {selected.link && (
-              <a
-                className="text-link"
-                href={selected.link.href}
-                {...(selected.link.external
-                  ? { target: "_blank", rel: "noreferrer" }
-                  : {})}
+            <div className="map-focus-actions">
+              <button
+                type="button"
+                className="text-link map-focus-button"
+                onClick={focusSelected}
               >
-                {selected.link.label} <ArrowUpRight size={15} />
-              </a>
-            )}
+                <Crosshair size={14} /> 聚焦查看
+              </button>
+              {selected.link && (
+                <a
+                  className="text-link"
+                  href={selected.link.href}
+                  {...(selected.link.external
+                    ? { target: "_blank", rel: "noreferrer" }
+                    : {})}
+                >
+                  {selected.link.label} <ArrowUpRight size={15} />
+                </a>
+              )}
+            </div>
           </article>
 
           <nav className="map-index" aria-label="三维星图天体索引">
@@ -827,8 +901,8 @@ export default function GalacticMap() {
           NASA Planetary Fact Sheet
         </a>
         ；恒星距离、坐标与光谱型参考 NASA、ESA 与 Gaia 公开资料；航天器位置取任务节点与近年距离的
-        近似值，参考资料见对应任务档案。轨道与恒星距离为真实比例；行星尺寸按真实相对大小整体放大，
-        太阳以光晕示意，轨道角度与航天器标记为显示示意；恒星颜色按光谱型近似，不用于导航或实时观测。
+        近似值，参考资料见对应任务档案。太阳、行星尺寸与轨道距离为真实比例；轨道角度、恒星与航天器
+        标记为显示示意，恒星颜色按光谱型近似，不用于导航或实时观测。
       </p>
     </div>
   );

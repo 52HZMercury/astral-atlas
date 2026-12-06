@@ -13,6 +13,7 @@ import {
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { SceneBoundary, webglAvailable } from "./SolarScene";
+import { STAR_CATALOG_SOURCE } from "./starCatalog";
 import {
   mapGroups,
   mapObjects,
@@ -27,7 +28,7 @@ const VIEWS: Record<MapMode, readonly [number, number, number]> = {
   inner: [0, 2.4, 4.2],
   outer: [0, 38, 68],
   heliosphere: [0, 260, 460],
-  stars: [0, 34, 58],
+  stars: [0, 60, 105],
 };
 
 const KIND_LABELS = {
@@ -184,6 +185,46 @@ function Starfield() {
         opacity={0.55}
         depthWrite={false}
         depthTest={false}
+      />
+    </points>
+  );
+}
+
+function StarCloud({
+  stars,
+  glow,
+}: {
+  stars: SceneObject[];
+  glow: THREE.Texture;
+}) {
+  const geometry = useMemo(() => {
+    const positions = new Float32Array(stars.length * 3);
+    const colors = new Float32Array(stars.length * 3);
+    const color = new THREE.Color();
+    stars.forEach((star, index) => {
+      positions.set(star.position, index * 3);
+      color.set(star.color);
+      colors[index * 3] = color.r;
+      colors[index * 3 + 1] = color.g;
+      colors[index * 3 + 2] = color.b;
+    });
+    const buffer = new THREE.BufferGeometry();
+    buffer.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    buffer.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    return buffer;
+  }, [stars]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return (
+    <points geometry={geometry}>
+      <pointsMaterial
+        map={glow}
+        vertexColors
+        size={5.5}
+        sizeAttenuation={false}
+        transparent
+        opacity={0.92}
+        depthWrite={false}
+        blending={THREE.AdditiveBlending}
       />
     </points>
   );
@@ -363,6 +404,7 @@ function LabelProjector({
   showStarNames: boolean;
 }) {
   const { camera, size } = useThree();
+  const frame = useRef(0);
   const vector = useMemo(() => new THREE.Vector3(), []);
   const current = useMemo(
     () => new Set(objects.map((object) => object.id)),
@@ -384,12 +426,16 @@ function LabelProjector({
     return [...objects].sort((a, b) => rank(a) - rank(b));
   }, [objects, selected, hovered]);
   useFrame(() => {
+    frame.current += 1;
+    const starTick = frame.current % 3 === 0;
     for (const id in labels.current) {
       if (current.has(id)) continue;
       const element = labels.current[id];
       if (!element) continue;
-      element.style.opacity = "0";
-      element.style.pointerEvents = "none";
+      if (element.style.opacity !== "0") {
+        element.style.opacity = "0";
+        element.style.pointerEvents = "none";
+      }
     }
     const accepted: [number, number][] = [];
     for (const object of ordered) {
@@ -401,10 +447,14 @@ function LabelProjector({
         object.id !== selected &&
         object.id !== hovered
       ) {
-        element.style.opacity = "0";
-        element.style.pointerEvents = "none";
+        if (element.style.opacity !== "0") {
+          element.style.opacity = "0";
+          element.style.pointerEvents = "none";
+        }
         continue;
       }
+      const important = object.id === selected || object.id === hovered;
+      if (object.kind === "star" && !important && !starTick) continue;
       const projected = vector.set(...object.position).project(camera);
       const x = (projected.x * 0.5 + 0.5) * size.width;
       const y = (-projected.y * 0.5 + 0.5) * size.height;
@@ -414,7 +464,6 @@ function LabelProjector({
         x < size.width + 40 &&
         y > -20 &&
         y < size.height + 20;
-      const important = object.id === selected || object.id === hovered;
       const collides =
         !important &&
         accepted.some(
@@ -466,6 +515,14 @@ function Scene({
 }) {
   const glow = useGlowTexture();
   const objects = useMemo(() => objectsIn(mode), [mode]);
+  const stars = useMemo(
+    () => objects.filter((object) => object.kind === "star"),
+    [objects],
+  );
+  const bodies = useMemo(
+    () => objects.filter((object) => object.kind !== "star"),
+    [objects],
+  );
   return (
     <>
       <ambientLight intensity={1.05} />
@@ -493,7 +550,8 @@ function Scene({
       {mode !== "stars" && (
         <OrbitLine radius={120} color="#7c412c" opacity={0.7} />
       )}
-      {objects.map((object) => (
+      <StarCloud stars={stars} glow={glow} />
+      {bodies.map((object) => (
         <Body
           key={object.id}
           object={object}
@@ -563,6 +621,9 @@ export default function GalacticMap() {
   const running = visible && tabVisible;
   const selected =
     mapObjects.find((object) => object.id === selectedId) ?? mapObjects[0];
+  const starCount = mapObjects.filter(
+    (object) => object.kind === "star",
+  ).length;
   const selectObject = (id: string) => {
     const target = mapObjects.find((object) => object.id === id);
     if (!target) return;
@@ -580,6 +641,15 @@ export default function GalacticMap() {
   };
   const zoomBy = (factor: number) =>
     setZoomCommand((command) => ({ seq: command.seq + 1, factor }));
+  const changeMode = (next: MapMode) => {
+    setMode(next);
+    if (next === "stars") {
+      if (selected.kind !== "star" && selected.kind !== "sun")
+        setSelectedId("sun");
+    } else if (selected.kind === "star") {
+      setSelectedId("earth");
+    }
+  };
   const focusSelected = () => {
     const target = selected;
     const targetMode: MapMode =
@@ -629,9 +699,10 @@ export default function GalacticMap() {
           <span className="accent">邻近恒星之间。</span>
         </h1>
         <p>
-          拖动旋转，滚轮或按钮缩放，点击天体或右侧索引查看资料。轨道距离、太阳与行星尺寸均按真实
-          比例绘制；总览下行星非常小，选中后点「聚焦查看」观察细节，行星聚焦采用同一取景距离，
-          便于比较大小。轨道角度、恒星与航天器标记为显示示意，恒星颜色按光谱型近似。
+          拖动旋转，滚轮或按钮缩放，点击行星、恒星标签或右侧索引查看资料；恒星标签可用「恒星名」
+          按钮开启。轨道距离、太阳与行星尺寸均按真实比例绘制；总览下行星非常小，选中后点「聚焦查看」
+          观察细节，行星聚焦采用同一取景距离，便于比较大小。轨道角度、恒星与航天器标记为显示示意，
+          恒星颜色按光谱型近似。
         </p>
       </header>
 
@@ -696,28 +767,28 @@ export default function GalacticMap() {
                   <button
                     type="button"
                     aria-pressed={mode === "inner"}
-                    onClick={() => setMode("inner")}
+                    onClick={() => changeMode("inner")}
                   >
                     内太阳系
                   </button>
                   <button
                     type="button"
                     aria-pressed={mode === "outer"}
-                    onClick={() => setMode("outer")}
+                    onClick={() => changeMode("outer")}
                   >
                     外太阳系
                   </button>
                   <button
                     type="button"
                     aria-pressed={mode === "heliosphere"}
-                    onClick={() => setMode("heliosphere")}
+                    onClick={() => changeMode("heliosphere")}
                   >
                     日球层
                   </button>
                   <button
                     type="button"
                     aria-pressed={mode === "stars"}
-                    onClick={() => setMode("stars")}
+                    onClick={() => changeMode("stars")}
                   >
                     邻近恒星
                   </button>
@@ -786,7 +857,7 @@ export default function GalacticMap() {
                   <>
                     <span>
                       <i className="legend-star" />
-                      颜色按光谱型
+                      邻近恒星 {starCount} 颗
                     </span>
                     <span>
                       <i className="legend-sun" />
@@ -796,7 +867,7 @@ export default function GalacticMap() {
                       A 白 · F 黄白 · G 黄 · K 橙 · M 红
                     </span>
                     <span className="legend-note">
-                      参考环 5 / 10 / 15 / 20 光年
+                      参考环 10 / 20 / 30 / 40 光年
                     </span>
                   </>
                 ) : (
@@ -900,8 +971,12 @@ export default function GalacticMap() {
         >
           NASA Planetary Fact Sheet
         </a>
-        ；恒星距离、坐标与光谱型参考 NASA、ESA 与 Gaia 公开资料；航天器位置取任务节点与近年距离的
-        近似值，参考资料见对应任务档案。太阳、行星尺寸与轨道距离为真实比例；轨道角度、恒星与航天器
+        ；邻近恒星数据补充自{" "}
+        <a href={STAR_CATALOG_SOURCE} target="_blank" rel="noreferrer">
+          HYG Database v4.1（CC BY-SA 4.0）
+        </a>
+        ，其余恒星距离、坐标与光谱型参考 NASA、ESA 与 Gaia 公开资料；航天器位置取任务节点与近年距离
+        的近似值，参考资料见对应任务档案。太阳、行星尺寸与轨道距离为真实比例；轨道角度、恒星与航天器
         标记为显示示意，恒星颜色按光谱型近似，不用于导航或实时观测。
       </p>
     </div>

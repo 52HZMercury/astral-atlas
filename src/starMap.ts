@@ -1,4 +1,5 @@
 import { planets } from "./data.ts";
+import { catalogStars } from "./starCatalog.ts";
 
 export type MapKind = "sun" | "planet" | "star" | "spacecraft";
 export type MapMode = "inner" | "outer" | "heliosphere" | "stars";
@@ -97,8 +98,19 @@ const SPECTRAL_COLORS: Record<string, string> = {
   Y: "#7d4a3a",
 };
 
+// HYG spectral strings can be prefixed ("dM5", "sdM4") or use white-dwarf
+// classes ("DA2"), so pick the actual class instead of the first character.
+export function spectralClass(spectral: string) {
+  const s = spectral.trim();
+  if (/^D[A-Z]/.test(s)) return "D";
+  const heavy = s.match(/[OBAFGKM]/);
+  if (heavy) return heavy[0];
+  const light = s.match(/[obafgkm]/);
+  return light ? light[0].toUpperCase() : "?";
+}
+
 export const spectralColor = (spectral: string) =>
-  SPECTRAL_COLORS[spectral.trim().charAt(0).toUpperCase()] ?? "#dbe5f0";
+  SPECTRAL_COLORS[spectralClass(spectral)] ?? "#dbe5f0";
 
 export function starMarkerSize(spectral: string) {
   const sizes: Record<string, number> = {
@@ -110,7 +122,7 @@ export function starMarkerSize(spectral: string) {
     K: 0.18,
     D: 0.16,
   };
-  return sizes[spectral.trim().charAt(0).toUpperCase()] ?? 0.15;
+  return sizes[spectralClass(spectral)] ?? 0.15;
 }
 
 export type NearbyStar = {
@@ -126,7 +138,7 @@ export type NearbyStar = {
 
 // Distances, coordinates and spectral types: NASA/ESA and Gaia public data,
 // rounded for display. Sorted from nearest to farthest.
-export const nearbyStars: NearbyStar[] = [
+export const curatedStars: NearbyStar[] = [
   {
     id: "alpha-centauri", name: "半人马座 α", en: "ALPHA CENTAURI", ly: 4.37,
     ra: 14.660, dec: -60.834, spectral: "G2V + K1V + M5.5Ve",
@@ -319,6 +331,10 @@ export const nearbyStars: NearbyStar[] = [
   },
 ];
 
+export const nearbyStars: NearbyStar[] = [...curatedStars, ...catalogStars].sort(
+  (a, b) => a.ly - b.ly,
+);
+
 const planetAngles = [0.45, 1.72, 2.95, 4.15, 5.35, 1.18, 2.48, 3.75];
 const nasaPlanetSlugs = [
   "mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune",
@@ -449,4 +465,4 @@ export const mapGroups = [
 ];
 
 export const solarRingsAU = [1, 10, 100];
-export const stellarRingsLY = [5, 10, 15, 20];
+export const stellarRingsLY = [10, 20, 30, 40];

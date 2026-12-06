@@ -7,15 +7,18 @@ import { constellationStoryDetails } from "../src/constellationStoryDetails.ts";
 import { constellationSketches } from "../src/constellationSketches.ts";
 import {
   AU_PER_LY,
+  curatedStars,
   mapObjects,
   nearbyStars,
   objectsIn,
   raDecToEcliptic,
   solarPosition,
+  spectralClass,
   spectralColor,
   starMarkerSize,
   stellarPosition,
 } from "../src/starMap.ts";
+import { catalogStars } from "../src/starCatalog.ts";
 test("NOAA records normalize UTC, sort, deduplicate, preserve zero and reject invalid values", () => {
   assert.deepEqual(
     parseKp([
@@ -139,8 +142,11 @@ test("every constellation has a connected-line cover within the viewport", () =>
 });
 
 test("3D map uses true linear distances, spectral colours and complete star data", () => {
-  assert.equal(nearbyStars.length, 38);
+  assert.equal(curatedStars.length, 38);
+  assert.equal(catalogStars.length, 420);
+  assert.equal(nearbyStars.length, 458);
   assert.ok(nearbyStars.every((star, i) => i === 0 || star.ly >= nearbyStars[i - 1].ly));
+  assert.equal(new Set(nearbyStars.map((star) => star.id)).size, nearbyStars.length);
   assert.deepEqual(solarPosition(2.5, 0), [2.5, 0, 0]);
   assert.ok(Math.abs(solarPosition(2.5, Math.PI / 2)[2] - 2.5) < 1e-12);
   const origin = raDecToEcliptic(0, 0);
@@ -160,6 +166,11 @@ test("3D map uses true linear distances, spectral colours and complete star data
   assert.notEqual(spectralColor("M4V"), spectralColor("K2V"));
   assert.notEqual(spectralColor("A1V"), spectralColor("G2V"));
   assert.equal(spectralColor("DA2"), spectralColor("DZ8"));
+  assert.equal(spectralClass("dM5.5e"), "M");
+  assert.equal(spectralClass("sdM4"), "M");
+  assert.equal(spectralClass("DA2"), "D");
+  assert.equal(spectralClass("k"), "K");
+  assert.ok(nearbyStars.every((star) => star.ly <= 40.0001));
   assert.ok(objectsIn("stars").every((o) => o.kind === "star" || o.kind === "sun"));
   assert.ok(objectsIn("inner").some((o) => o.kind === "planet"));
   assert.ok(objectsIn("inner").some((o) => o.kind === "spacecraft"));

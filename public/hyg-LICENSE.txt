@@ -1,0 +1,17 @@
+Nearby-star data in src/starCatalog.ts is derived from the HYG Database v4.1.
+
+Source: https://github.com/astronexus/HYG-Database
+Author: David Nash / astronexus
+License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+License URL: https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes made for this site:
+- filtered to stars within 40 light-years;
+- close components merged into one catalogue entry;
+- entries already covered by the curated nearby-star list removed;
+- catalogue designations normalised for display;
+- short Chinese descriptions generated from spectral type and distance.
+
+The derived star catalogue in src/starCatalog.ts is distributed under the same
+CC BY-SA 4.0 license. The rest of the Astral Atlas site is not part of that
+derived database.

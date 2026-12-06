@@ -1898,3 +1898,28 @@ footer > a:last-child {
     padding-right: 0;
   }
 }
+.map-toolbar {
+  flex-wrap: wrap;
+}
+.map-stage-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.map-stage-actions button.map-name-toggle {
+  width: auto;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: "JetBrains Mono", "Microsoft YaHei", monospace;
+  font-size: 10px;
+}
+.map-stage-actions button.map-name-toggle[aria-pressed="true"] {
+  background: #2a1d17;
+  border-color: #8a4a33;
+  color: #ffd0bd;
+}
+.map-legend .legend-sun {
+  background: #ffcf87;
+  box-shadow: 0 0 6px #ffcf87;
+}

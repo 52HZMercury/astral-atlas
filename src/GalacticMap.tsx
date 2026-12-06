@@ -1,20 +1,33 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { ArrowUpRight, Crosshair, Pause, Play, RotateCcw } from "lucide-react";
+import {
+  ArrowUpRight,
+  Crosshair,
+  Pause,
+  Play,
+  RotateCcw,
+  Tag,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { SceneBoundary, webglAvailable } from "./SolarScene";
 import {
-  auToScene,
   mapGroups,
   mapObjects,
-  referenceRingsAU,
-  type PlacedObject,
+  objectsIn,
+  solarRingsAU,
+  stellarRingsLY,
+  type MapMode,
+  type SceneObject,
 } from "./starMap";
 
-const VIEWS = {
-  solar: [0, 6.4, 12.8] as const,
-  stars: [0, 21, 36] as const,
+const VIEWS: Record<MapMode, readonly [number, number, number]> = {
+  inner: [0, 2.4, 4.2],
+  outer: [0, 38, 68],
+  heliosphere: [0, 260, 460],
+  stars: [0, 34, 58],
 };
 
 const KIND_LABELS = {
@@ -46,11 +59,13 @@ function Controls({
   reset,
   autoRotate,
   running,
+  zoomCommand,
 }: {
-  mode: "solar" | "stars";
+  mode: MapMode;
   reset: number;
   autoRotate: boolean;
   running: boolean;
+  zoomCommand: { seq: number; factor: number };
 }) {
   const { camera, gl, invalidate } = useThree();
   const controls = useRef<OrbitControls | null>(null);
@@ -62,8 +77,6 @@ function Controls({
     instance.enableZoom = true;
     instance.rotateSpeed = 0.55;
     instance.zoomSpeed = 0.85;
-    instance.minDistance = 1.8;
-    instance.maxDistance = 75;
     instance.autoRotateSpeed = 0.35;
     const redraw = () => invalidate();
     instance.addEventListener("change", redraw);
@@ -77,10 +90,33 @@ function Controls({
   useEffect(() => {
     const [x, y, z] = VIEWS[mode];
     camera.position.set(x, y, z);
-    controls.current?.target.set(0, 0, 0);
-    controls.current?.update();
+    camera.near = mode === "stars" ? 0.05 : 0.01;
+    camera.far = mode === "stars" ? 500 : 3000;
+    camera.updateProjectionMatrix();
+    const instance = controls.current;
+    if (instance) {
+      instance.target.set(0, 0, 0);
+      instance.minDistance = mode === "stars" ? 2 : 0.02;
+      instance.maxDistance = mode === "stars" ? 200 : 1200;
+      instance.update();
+    }
     invalidate();
   }, [camera, invalidate, mode, reset]);
+  useEffect(() => {
+    if (zoomCommand.seq === 0) return;
+    const instance = controls.current;
+    if (!instance) return;
+    const offset = camera.position.clone().sub(instance.target);
+    const distance = THREE.MathUtils.clamp(
+      offset.length() * zoomCommand.factor,
+      instance.minDistance,
+      instance.maxDistance,
+    );
+    offset.setLength(distance);
+    camera.position.copy(instance.target).add(offset);
+    instance.update();
+    invalidate();
+  }, [camera, invalidate, zoomCommand]);
   useEffect(() => {
     if (controls.current) controls.current.autoRotate = autoRotate && running;
   }, [autoRotate, running]);
@@ -89,6 +125,7 @@ function Controls({
 }
 
 function Starfield() {
+  const pointsRef = useRef<THREE.Points>(null);
   const positions = useMemo(() => {
     const points = new Float32Array(1500 * 3);
     for (let i = 0; i < 1500; i++) {
@@ -105,13 +142,13 @@ function Starfield() {
     }
     return points;
   }, []);
+  useFrame(({ camera }) => {
+    pointsRef.current?.position.copy(camera.position);
+  });
   return (
-    <points>
+    <points ref={pointsRef} renderOrder={-1}>
       <bufferGeometry>
-        <bufferAttribute
-          attach="attributes-position"
-          args={[positions, 3]}
-        />
+        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
       </bufferGeometry>
       <pointsMaterial
         color="#91a3b6"
@@ -120,60 +157,82 @@ function Starfield() {
         transparent
         opacity={0.55}
         depthWrite={false}
+        depthTest={false}
       />
     </points>
   );
 }
 
-function Ring({
+function OrbitLine({
   radius,
   color,
   opacity,
-  width = 0.008,
 }: {
   radius: number;
   color: string;
   opacity: number;
-  width?: number;
 }) {
+  const geometry = useMemo(() => {
+    const points: THREE.Vector3[] = [];
+    for (let i = 0; i <= 256; i++) {
+      const angle = (i / 256) * Math.PI * 2;
+      points.push(
+        new THREE.Vector3(
+          Math.cos(angle) * radius,
+          0,
+          Math.sin(angle) * radius,
+        ),
+      );
+    }
+    return new THREE.BufferGeometry().setFromPoints(points);
+  }, [radius]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]}>
-      <ringGeometry
-        args={[Math.max(radius - width, 0.01), radius + width, 180]}
-      />
-      <meshBasicMaterial
+    <lineLoop geometry={geometry}>
+      <lineBasicMaterial
         color={color}
         transparent
         opacity={opacity}
-        side={THREE.DoubleSide}
         depthWrite={false}
       />
-    </mesh>
+    </lineLoop>
   );
 }
 
 function Body({
   object,
+  mode,
   selected,
   hovered,
   glow,
   onSelect,
   onHover,
 }: {
-  object: PlacedObject;
+  object: SceneObject;
+  mode: MapMode;
   selected: string;
   hovered: string | null;
   glow: THREE.Texture;
   onSelect: (id: string) => void;
   onHover: (id: string | null) => void;
 }) {
-  const { id, kind, size, color, position } = object;
+  const group = useRef<THREE.Group>(null);
+  const { id, kind, radius, color, position } = object;
   const isSun = kind === "sun";
   const isStar = kind === "star";
   const isCraft = kind === "spacecraft";
   const highlighted = selected === id || hovered === id;
+  useFrame(({ camera }) => {
+    if (!group.current) return;
+    const scale =
+      mode === "stars"
+        ? 1
+        : THREE.MathUtils.clamp(camera.position.length() / 6, 1, 40);
+    group.current.scale.setScalar(scale);
+  });
   return (
     <group
+      ref={group}
       position={position}
       onClick={(event) => {
         event.stopPropagation();
@@ -190,9 +249,9 @@ function Body({
     >
       <mesh raycast={() => {}}>
         {isCraft ? (
-          <octahedronGeometry args={[size * 1.25]} />
+          <octahedronGeometry args={[radius * 1.25]} />
         ) : (
-          <sphereGeometry args={[size, 24, 18]} />
+          <sphereGeometry args={[radius, 24, 18]} />
         )}
         {isSun || isStar || isCraft ? (
           <meshBasicMaterial color={color} />
@@ -201,24 +260,24 @@ function Body({
         )}
       </mesh>
       {(isSun || isStar) && (
-        <sprite scale={[size * 6, size * 6, 1]} raycast={() => {}}>
+        <sprite scale={[radius * 5, radius * 5, 1]} raycast={() => {}}>
           <spriteMaterial
             map={glow}
             color={color}
             transparent
-            opacity={isSun ? 0.9 : 0.55}
+            opacity={isSun ? 0.85 : 0.6}
             depthWrite={false}
             blending={THREE.AdditiveBlending}
           />
         </sprite>
       )}
       {isCraft && (
-        <sprite scale={[0.52, 0.52, 1]} raycast={() => {}}>
+        <sprite scale={[radius * 6, radius * 6, 1]} raycast={() => {}}>
           <spriteMaterial
             map={glow}
             color={color}
             transparent
-            opacity={0.5}
+            opacity={0.55}
             depthWrite={false}
             blending={THREE.AdditiveBlending}
           />
@@ -226,7 +285,7 @@ function Body({
       )}
       {id === "saturn" && (
         <mesh rotation={[Math.PI / 2.4, 0.2, 0]} raycast={() => {}}>
-          <ringGeometry args={[size * 1.45, size * 2.15, 64]} />
+          <ringGeometry args={[radius * 1.45, radius * 2.15, 64]} />
           <meshBasicMaterial
             color="#c8b898"
             side={THREE.DoubleSide}
@@ -237,7 +296,7 @@ function Body({
       )}
       {highlighted && (
         <sprite
-          scale={[size * 7 + 0.45, size * 7 + 0.45, 1]}
+          scale={[radius * 7 + 0.45, radius * 7 + 0.45, 1]}
           raycast={() => {}}
         >
           <spriteMaterial
@@ -252,7 +311,7 @@ function Body({
         </sprite>
       )}
       <mesh>
-        <sphereGeometry args={[Math.max(size * 2.6, 0.24), 12, 8]} />
+        <sphereGeometry args={[Math.max(radius * 2.6, 0.22), 12, 8]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
     </group>
@@ -261,43 +320,61 @@ function Body({
 
 function LabelProjector({
   labels,
+  objects,
   selected,
   hovered,
-  mode,
+  showStarNames,
 }: {
   labels: RefObject<Record<string, HTMLButtonElement | null>>;
+  objects: SceneObject[];
   selected: string;
   hovered: string | null;
-  mode: "solar" | "stars";
+  showStarNames: boolean;
 }) {
   const { camera, size } = useThree();
   const vector = useMemo(() => new THREE.Vector3(), []);
+  const current = useMemo(
+    () => new Set(objects.map((object) => object.id)),
+    [objects],
+  );
   const ordered = useMemo(() => {
-    const rank = (object: PlacedObject) =>
+    const rank = (object: SceneObject) =>
       object.id === selected
         ? 0
         : object.id === hovered
           ? 1
-          : object.kind === "star"
+          : object.kind === "sun"
             ? 2
-            : object.kind === "spacecraft"
+            : object.kind === "planet"
               ? 3
-              : 4;
-    return [...mapObjects].sort((a, b) => rank(a) - rank(b));
-  }, [selected, hovered]);
+              : object.kind === "star"
+                ? 4
+                : 5;
+    return [...objects].sort((a, b) => rank(a) - rank(b));
+  }, [objects, selected, hovered]);
   useFrame(() => {
+    for (const id in labels.current) {
+      if (current.has(id)) continue;
+      const element = labels.current[id];
+      if (!element) continue;
+      element.style.opacity = "0";
+      element.style.pointerEvents = "none";
+    }
     const accepted: [number, number][] = [];
     for (const object of ordered) {
       const element = labels.current?.[object.id];
       if (!element) continue;
-      if (mode === "solar" && object.kind === "star") {
+      if (
+        object.kind === "star" &&
+        !showStarNames &&
+        object.id !== selected &&
+        object.id !== hovered
+      ) {
         element.style.opacity = "0";
         element.style.pointerEvents = "none";
         continue;
       }
-      const projected = vector
-        .set(...object.position)
-        .project(camera);
+      const projected = vector.set(...object.position).project(camera);
       const x = (projected.x * 0.5 + 0.5) * size.width;
       const y = (-projected.y * 0.5 + 0.5) * size.height;
       const inView =
@@ -325,77 +402,84 @@ function LabelProjector({
 }
 
 function Scene({
+  mode,
   selected,
   hovered,
+  showStarNames,
   autoRotate,
   reset,
-  mode,
   running,
+  zoomCommand,
   labels,
   onSelect,
   onHover,
 }: {
+  mode: MapMode;
   selected: string;
   hovered: string | null;
+  showStarNames: boolean;
   autoRotate: boolean;
   reset: number;
-  mode: "solar" | "stars";
   running: boolean;
+  zoomCommand: { seq: number; factor: number };
   labels: RefObject<Record<string, HTMLButtonElement | null>>;
   onSelect: (id: string) => void;
   onHover: (id: string | null) => void;
 }) {
   const glow = useGlowTexture();
+  const objects = useMemo(() => objectsIn(mode), [mode]);
   return (
     <>
       <ambientLight intensity={1.05} />
       <pointLight position={[0, 0, 0]} intensity={65} decay={1.2} color="#ffd9a6" />
       <directionalLight position={[8, 10, 6]} intensity={0.8} />
       <Starfield />
-      {referenceRingsAU.map((au) => (
-        <Ring
-          key={au}
-          radius={auToScene(au)}
-          color="#2b3d4d"
-          opacity={0.34}
+      {mode === "stars"
+        ? stellarRingsLY.map((ly) => (
+            <OrbitLine key={ly} radius={ly} color="#2b3d4d" opacity={0.38} />
+          ))
+        : solarRingsAU.map((au) => (
+            <OrbitLine key={au} radius={au} color="#2b3d4d" opacity={0.34} />
+          ))}
+      {mode !== "stars" &&
+        objects
+          .filter((object) => object.kind === "planet")
+          .map((object) => (
+            <OrbitLine
+              key={`orbit-${object.id}`}
+              radius={object.au}
+              color={selected === object.id ? "#a05c42" : "#3d5368"}
+              opacity={selected === object.id ? 0.95 : 0.6}
+            />
+          ))}
+      {mode !== "stars" && (
+        <OrbitLine radius={120} color="#7c412c" opacity={0.7} />
+      )}
+      {objects.map((object) => (
+        <Body
+          key={object.id}
+          object={object}
+          mode={mode}
+          selected={selected}
+          hovered={hovered}
+          glow={glow}
+          onSelect={onSelect}
+          onHover={onHover}
         />
       ))}
-      {mapObjects
-        .filter((object) => object.kind === "planet")
-        .map((object) => (
-          <Ring
-            key={`orbit-${object.id}`}
-            radius={object.sceneRadius}
-            color={selected === object.id ? "#a05c42" : "#3d5368"}
-            opacity={selected === object.id ? 0.9 : 0.55}
-            width={selected === object.id ? 0.012 : 0.007}
-          />
-        ))}
-      <Ring radius={auToScene(120)} color="#7c412c" opacity={0.7} width={0.014} />
-      {mapObjects
-        .filter((object) => mode === "stars" || object.kind !== "star")
-        .map((object) => (
-          <Body
-            key={object.id}
-            object={object}
-            selected={selected}
-            hovered={hovered}
-            glow={glow}
-            onSelect={onSelect}
-            onHover={onHover}
-          />
-        ))}
       <LabelProjector
         labels={labels}
+        objects={objects}
         selected={selected}
         hovered={hovered}
-        mode={mode}
+        showStarNames={showStarNames}
       />
       <Controls
         mode={mode}
         reset={reset}
         autoRotate={autoRotate}
         running={running}
+        zoomCommand={zoomCommand}
       />
     </>
   );
@@ -411,7 +495,7 @@ function Unavailable() {
   );
 }
 
-function shortMeta(object: PlacedObject) {
+function shortMeta(object: (typeof mapObjects)[number]) {
   if (object.kind === "sun") return "中心";
   return object.meta.split(" · ")[0];
 }
@@ -419,8 +503,10 @@ function shortMeta(object: PlacedObject) {
 export default function GalacticMap() {
   const [selectedId, setSelectedId] = useState("earth");
   const [hovered, setHovered] = useState<string | null>(null);
-  const [mode, setMode] = useState<"solar" | "stars">("solar");
+  const [mode, setMode] = useState<MapMode>("inner");
   const [reset, setReset] = useState(0);
+  const [zoomCommand, setZoomCommand] = useState({ seq: 0, factor: 1 });
+  const [showStarNames, setShowStarNames] = useState(false);
   const [autoRotate, setAutoRotate] = useState(
     () => !matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
@@ -433,10 +519,22 @@ export default function GalacticMap() {
   const selected =
     mapObjects.find((object) => object.id === selectedId) ?? mapObjects[0];
   const selectObject = (id: string) => {
+    const target = mapObjects.find((object) => object.id === id);
+    if (!target) return;
     setSelectedId(id);
-    if (mode === "solar" && mapObjects.find((object) => object.id === id)?.kind === "star")
-      setMode("stars");
+    if (target.kind === "star") setMode("stars");
+    else if (target.kind === "sun") setMode("inner");
+    else
+      setMode(
+        target.au <= 2.5
+          ? "inner"
+          : target.au <= 40
+            ? "outer"
+            : "heliosphere",
+      );
   };
+  const zoomBy = (factor: number) =>
+    setZoomCommand((command) => ({ seq: command.seq + 1, factor }));
 
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) =>
@@ -462,8 +560,8 @@ export default function GalacticMap() {
           <span className="accent">邻近恒星之间。</span>
         </h1>
         <p>
-          拖动旋转、滚轮缩放，点击天体或右侧索引查看资料。径向距离采用对数压缩，
-          天体大小、轨道角度与航天器位置为教学示意，不是实时星历。
+          拖动旋转，滚轮或按钮缩放，点击天体或右侧索引查看资料。轨道距离与恒星距离按真实比例绘制；
+          行星轨道角度、天体尺寸与航天器位置为教学示意，恒星颜色按光谱型近似。
         </p>
       </header>
 
@@ -482,11 +580,12 @@ export default function GalacticMap() {
                 frameloop={running ? "always" : "demand"}
                 dpr={[1, 1.8]}
                 camera={{
-                  position: [0, 6.4, 12.8],
+                  position: [0, 2.4, 4.2],
                   fov: 48,
-                  near: 0.1,
-                  far: 240,
+                  near: 0.01,
+                  far: 3000,
                 }}
+                gl={{ logarithmicDepthBuffer: true }}
                 fallback={<Unavailable />}
                 onCreated={({ gl }) => {
                   gl.domElement.addEventListener(
@@ -497,12 +596,14 @@ export default function GalacticMap() {
                 }}
               >
                 <Scene
+                  mode={mode}
                   selected={selectedId}
                   hovered={hovered}
+                  showStarNames={showStarNames}
                   autoRotate={autoRotate}
                   reset={reset}
-                  mode={mode}
                   running={running}
+                  zoomCommand={zoomCommand}
                   labels={labels}
                   onSelect={selectObject}
                   onHover={setHovered}
@@ -523,10 +624,24 @@ export default function GalacticMap() {
                 >
                   <button
                     type="button"
-                    aria-pressed={mode === "solar"}
-                    onClick={() => setMode("solar")}
+                    aria-pressed={mode === "inner"}
+                    onClick={() => setMode("inner")}
                   >
-                    太阳系
+                    内太阳系
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={mode === "outer"}
+                    onClick={() => setMode("outer")}
+                  >
+                    外太阳系
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={mode === "heliosphere"}
+                    onClick={() => setMode("heliosphere")}
+                  >
+                    日球层
                   </button>
                   <button
                     type="button"
@@ -537,6 +652,30 @@ export default function GalacticMap() {
                   </button>
                 </div>
                 <div className="map-stage-actions">
+                  <button
+                    type="button"
+                    className="map-name-toggle"
+                    aria-label={showStarNames ? "隐藏恒星名称" : "显示恒星名称"}
+                    aria-pressed={showStarNames}
+                    onClick={() => setShowStarNames(!showStarNames)}
+                  >
+                    <Tag size={13} />
+                    <span>恒星名</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="放大"
+                    onClick={() => zoomBy(0.65)}
+                  >
+                    <ZoomIn size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="缩小"
+                    onClick={() => zoomBy(1.55)}
+                  >
+                    <ZoomOut size={15} />
+                  </button>
                   <button
                     type="button"
                     aria-label={autoRotate ? "暂停自动旋转" : "开启自动旋转"}
@@ -572,25 +711,43 @@ export default function GalacticMap() {
                 ))}
               </div>
               <div className="map-legend">
-                <span>
-                  <i className="legend-orbit" />
-                  行星轨道
-                </span>
-                <span>
-                  <i className="legend-star" />
-                  邻近恒星
-                </span>
-                <span>
-                  <i className="legend-craft" />
-                  航天器
-                </span>
-                <span>
-                  <i className="legend-heliopause" />
-                  日球层顶约 120 AU
-                </span>
-                <span className="legend-note">
-                  拖拽旋转 · 滚轮缩放 · 参考环 1–100,000 AU
-                </span>
+                {mode === "stars" ? (
+                  <>
+                    <span>
+                      <i className="legend-star" />
+                      颜色按光谱型
+                    </span>
+                    <span>
+                      <i className="legend-sun" />
+                      太阳
+                    </span>
+                    <span className="legend-note">
+                      A 白 · F 黄白 · G 黄 · K 橙 · M 红
+                    </span>
+                    <span className="legend-note">
+                      参考环 5 / 10 / 15 / 20 光年
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      <i className="legend-orbit" />
+                      行星轨道（真实距离）
+                    </span>
+                    <span>
+                      <i className="legend-craft" />
+                      航天器
+                    </span>
+                    <span>
+                      <i className="legend-heliopause" />
+                      日球层顶约 120 AU
+                    </span>
+                    <span className="legend-note">
+                      参考环 1 / 10 / 100 AU · 天体尺寸放大
+                    </span>
+                  </>
+                )}
+                <span className="legend-note">拖拽旋转 · 滚轮或按钮缩放</span>
               </div>
             </>
           )}
@@ -664,7 +821,8 @@ export default function GalacticMap() {
           NASA Planetary Fact Sheet
         </a>
         ；恒星距离、坐标与光谱型参考 NASA、ESA 与 Gaia 公开资料；航天器位置取任务节点与近年距离的
-        近似值，参考资料见对应任务档案。本图为教学示意，不用于导航或实时观测。
+        近似值，参考资料见对应任务档案。轨道与恒星距离为真实比例；轨道角度、天体尺寸与标记大小为显示
+        示意，恒星颜色按光谱型近似，不用于导航或实时观测。
       </p>
     </div>
   );

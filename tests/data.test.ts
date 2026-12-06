@@ -7,11 +7,14 @@ import { constellationStoryDetails } from "../src/constellationStoryDetails.ts";
 import { constellationSketches } from "../src/constellationSketches.ts";
 import {
   AU_PER_LY,
-  auToScene,
   mapObjects,
   nearbyStars,
+  objectsIn,
   raDecToEcliptic,
-  starPosition,
+  solarPosition,
+  spectralColor,
+  starMarkerSize,
+  stellarPosition,
 } from "../src/starMap.ts";
 test("NOAA records normalize UTC, sort, deduplicate, preserve zero and reject invalid values", () => {
   assert.deepEqual(
@@ -135,19 +138,36 @@ test("every constellation has a connected-line cover within the viewport", () =>
   assert.equal(components, 2);
 });
 
-test("3D map keeps star distances and directions consistent on one log scale", () => {
-  assert.equal(nearbyStars.length, 15);
+test("3D map uses true linear distances, spectral colours and complete star data", () => {
+  assert.equal(nearbyStars.length, 38);
   assert.ok(nearbyStars.every((star, i) => i === 0 || star.ly >= nearbyStars[i - 1].ly));
-  assert.ok(auToScene(1) < auToScene(10) && auToScene(10) < auToScene(100_000));
+  assert.deepEqual(solarPosition(2.5, 0), [2.5, 0, 0]);
+  assert.ok(Math.abs(solarPosition(2.5, Math.PI / 2)[2] - 2.5) < 1e-12);
   const origin = raDecToEcliptic(0, 0);
   assert.ok(Math.abs(origin.lon) < 1e-12 && Math.abs(origin.lat) < 1e-12);
   const north = raDecToEcliptic(0, 90);
   assert.ok(Math.abs(north.lat - (90 - 23.4392911) * (Math.PI / 180)) < 1e-9);
   assert.equal(new Set(mapObjects.map((object) => object.id)).size, mapObjects.length);
   for (const star of nearbyStars) {
-    const placed = starPosition(star.ly, star.ra, star.dec);
-    const radius = Math.hypot(...placed);
-    assert.ok(Math.abs(radius - auToScene(star.ly * AU_PER_LY)) < 1e-9, star.id);
+    const placed = stellarPosition(star.ly, star.ra, star.dec);
+    assert.ok(Math.abs(Math.hypot(...placed) - star.ly) < 1e-9, star.id);
   }
+  for (const star of mapObjects.filter((object) => object.kind === "star")) {
+    assert.ok(star.au > 0 && star.color === spectralColor(star.meta.split(" · ")[1]));
+    assert.ok(starMarkerSize(star.meta.split(" · ")[1]) > 0);
+  }
+  assert.equal(spectralColor("M4V"), spectralColor("M7V"));
+  assert.notEqual(spectralColor("M4V"), spectralColor("K2V"));
+  assert.notEqual(spectralColor("A1V"), spectralColor("G2V"));
+  assert.equal(spectralColor("DA2"), spectralColor("DZ8"));
+  assert.ok(objectsIn("stars").every((o) => o.kind === "star" || o.kind === "sun"));
+  assert.ok(objectsIn("inner").some((o) => o.kind === "planet"));
+  assert.ok(objectsIn("inner").some((o) => o.kind === "spacecraft"));
+  assert.equal(objectsIn("inner").filter((o) => o.kind === "star").length, 0);
+  assert.equal(objectsIn("inner").some((o) => o.id === "jupiter"), false);
+  assert.ok(objectsIn("outer").some((o) => o.id === "neptune"));
+  assert.equal(objectsIn("outer").some((o) => o.id === "voyager-1"), false);
+  assert.ok(objectsIn("heliosphere").some((o) => o.id === "voyager-1"));
   assert.equal(mapObjects.filter((object) => object.kind === "spacecraft").length, 9);
+  assert.ok(Math.abs(mapObjects.find((o) => o.id === "alpha-centauri")!.au - 4.37 * AU_PER_LY) < 1e-6);
 });

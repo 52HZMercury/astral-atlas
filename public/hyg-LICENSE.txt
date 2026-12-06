@@ -6,10 +6,11 @@ License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0
 License URL: https://creativecommons.org/licenses/by-sa/4.0/
 
 Changes made for this site:
-- filtered to stars within 40 light-years;
+- filtered to stars within 50 light-years;
 - close components merged into one catalogue entry;
 - entries already covered by the curated nearby-star list removed;
 - catalogue designations normalised for display;
+- B-V colour indices retained for display colours;
 - short Chinese descriptions generated from spectral type and distance.
 
 The derived star catalogue in src/starCatalog.ts is distributed under the same

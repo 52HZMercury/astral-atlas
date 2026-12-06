@@ -6,6 +6,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Search,
   Tag,
   ZoomIn,
   ZoomOut,
@@ -28,7 +29,7 @@ const VIEWS: Record<MapMode, readonly [number, number, number]> = {
   inner: [0, 2.4, 4.2],
   outer: [0, 38, 68],
   heliosphere: [0, 260, 460],
-  stars: [0, 60, 105],
+  stars: [0, 75, 130],
 };
 
 const KIND_LABELS = {
@@ -85,7 +86,7 @@ function Controls({
     instance.enableZoom = true;
     instance.rotateSpeed = 0.55;
     instance.zoomSpeed = 0.85;
-    instance.autoRotateSpeed = 0.35;
+    instance.autoRotateSpeed = 0.12;
     const redraw = () => invalidate();
     instance.addEventListener("change", redraw);
     controls.current = instance;
@@ -610,6 +611,7 @@ export default function GalacticMap() {
     distance: 1,
   });
   const [showStarNames, setShowStarNames] = useState(false);
+  const [query, setQuery] = useState("");
   const [autoRotate, setAutoRotate] = useState(
     () => !matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
@@ -624,6 +626,21 @@ export default function GalacticMap() {
   const starCount = mapObjects.filter(
     (object) => object.kind === "star",
   ).length;
+  const normalizedQuery = query.trim().toLowerCase();
+  const indexGroups = mapGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (object) =>
+          !normalizedQuery ||
+          `${object.name} ${object.en}`.toLowerCase().includes(normalizedQuery),
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
+  const matchCount = indexGroups.reduce(
+    (total, group) => total + group.items.length,
+    0,
+  );
   const selectObject = (id: string) => {
     const target = mapObjects.find((object) => object.id === id);
     if (!target) return;
@@ -702,7 +719,7 @@ export default function GalacticMap() {
           拖动旋转，滚轮或按钮缩放，点击行星、恒星标签或右侧索引查看资料；恒星标签可用「恒星名」
           按钮开启。轨道距离、太阳与行星尺寸均按真实比例绘制；总览下行星非常小，选中后点「聚焦查看」
           观察细节，行星聚焦采用同一取景距离，便于比较大小。轨道角度、恒星与航天器标记为显示示意，
-          恒星颜色按光谱型近似。
+          恒星颜色按光谱型与色指数近似。
         </p>
       </header>
 
@@ -836,21 +853,25 @@ export default function GalacticMap() {
                 </div>
               </div>
               <div className="map-labels" aria-hidden="true">
-                {mapObjects.map((object) => (
-                  <button
-                    key={object.id}
-                    type="button"
-                    tabIndex={-1}
-                    ref={(element) => {
-                      labels.current[object.id] = element;
-                    }}
-                    className={`map-label ${selectedId === object.id ? "is-selected" : ""}`}
-                    onClick={() => selectObject(object.id)}
-                  >
-                    <i style={{ background: object.color }} />
-                    {object.name}
-                  </button>
-                ))}
+                {mapObjects.map((object) =>
+                  object.kind !== "star" ||
+                  showStarNames ||
+                  selectedId === object.id ? (
+                    <button
+                      key={object.id}
+                      type="button"
+                      tabIndex={-1}
+                      ref={(element) => {
+                        labels.current[object.id] = element;
+                      }}
+                      className={`map-label ${selectedId === object.id ? "is-selected" : ""}`}
+                      onClick={() => selectObject(object.id)}
+                    >
+                      <i style={{ background: object.color }} />
+                      {object.name}
+                    </button>
+                  ) : null,
+                )}
               </div>
               <div className="map-legend">
                 {mode === "stars" ? (
@@ -867,7 +888,7 @@ export default function GalacticMap() {
                       A 白 · F 黄白 · G 黄 · K 橙 · M 红
                     </span>
                     <span className="legend-note">
-                      参考环 10 / 20 / 30 / 40 光年
+                      参考环 10 / 20 / 30 / 40 / 50 光年
                     </span>
                   </>
                 ) : (
@@ -931,33 +952,50 @@ export default function GalacticMap() {
             </div>
           </article>
 
+          <div className="map-search">
+            <Search size={14} aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={`搜索 ${starCount} 颗恒星、行星或航天器`}
+              aria-label="搜索天体"
+            />
+          </div>
+
           <nav className="map-index" aria-label="三维星图天体索引">
-            {mapGroups.map((group) => (
-              <section key={group.title}>
-                <h3>
-                  {group.title} <span>{group.items.length}</span>
-                </h3>
-                {group.items.map((object) => (
-                  <button
-                    key={object.id}
-                    type="button"
-                    aria-pressed={selectedId === object.id}
-                    onClick={() => selectObject(object.id)}
-                  >
-                    <span
-                      className="map-dot"
-                      style={{ background: object.color }}
-                      aria-hidden="true"
-                    />
-                    <span>
-                      {object.name}
-                      <small>{object.en}</small>
-                    </span>
-                    <span className="map-item-meta">{shortMeta(object)}</span>
-                  </button>
-                ))}
-              </section>
-            ))}
+            {normalizedQuery && matchCount === 0 ? (
+              <p className="map-empty">
+                没有匹配的天体。可尝试中文名、英文名或目录编号。
+              </p>
+            ) : (
+              indexGroups.map((group) => (
+                <section key={group.title}>
+                  <h3>
+                    {group.title} <span>{group.items.length}</span>
+                  </h3>
+                  {group.items.map((object) => (
+                    <button
+                      key={object.id}
+                      type="button"
+                      aria-pressed={selectedId === object.id}
+                      onClick={() => selectObject(object.id)}
+                    >
+                      <span
+                        className="map-dot"
+                        style={{ background: object.color }}
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {object.name}
+                        <small>{object.en}</small>
+                      </span>
+                      <span className="map-item-meta">{shortMeta(object)}</span>
+                    </button>
+                  ))}
+                </section>
+              ))
+            )}
           </nav>
         </aside>
       </div>
@@ -977,7 +1015,7 @@ export default function GalacticMap() {
         </a>
         ，其余恒星距离、坐标与光谱型参考 NASA、ESA 与 Gaia 公开资料；航天器位置取任务节点与近年距离
         的近似值，参考资料见对应任务档案。太阳、行星尺寸与轨道距离为真实比例；轨道角度、恒星与航天器
-        标记为显示示意，恒星颜色按光谱型近似，不用于导航或实时观测。
+        标记为显示示意，恒星颜色按光谱型与色指数近似，不用于导航或实时观测。
       </p>
     </div>
   );

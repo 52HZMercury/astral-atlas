@@ -1938,3 +1938,40 @@ footer > a:last-child {
 .map-focus-button:hover {
   color: #e99372;
 }
+.map-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: #0a0f16;
+}
+.map-search:focus-within {
+  border-color: #8a4a33;
+}
+.map-search svg {
+  color: #6f8090;
+}
+.map-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #f0f4f8;
+  font: inherit;
+  font-size: 12px;
+}
+.map-search input::placeholder {
+  color: #61717f;
+}
+.map-search input::-webkit-search-cancel-button {
+  opacity: 0.6;
+  filter: invert(1);
+}
+.map-empty {
+  padding: 14px 2px;
+  color: #7f909f;
+  font-size: 12px;
+}

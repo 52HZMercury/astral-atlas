@@ -112,6 +112,58 @@ export function spectralClass(spectral: string) {
 export const spectralColor = (spectral: string) =>
   SPECTRAL_COLORS[spectralClass(spectral)] ?? "#dbe5f0";
 
+const BV_STOPS: [number, [number, number, number]][] = [
+  [-0.4, [157, 180, 255]],
+  [0, [220, 232, 255]],
+  [0.4, [255, 245, 225]],
+  [0.65, [255, 227, 168]],
+  [1, [255, 192, 138]],
+  [1.5, [255, 150, 102]],
+  [2, [255, 111, 77]],
+  [2.6, [225, 85, 60]],
+];
+
+function bvColor(bv: number) {
+  const value = Math.max(-0.4, Math.min(2.6, bv));
+  let lower = BV_STOPS[0];
+  let upper = BV_STOPS[BV_STOPS.length - 1];
+  for (let i = 1; i < BV_STOPS.length; i++) {
+    if (value <= BV_STOPS[i][0]) {
+      lower = BV_STOPS[i - 1];
+      upper = BV_STOPS[i];
+      break;
+    }
+  }
+  const t = (value - lower[0]) / (upper[0] - lower[0] || 1);
+  const rgb = lower[1].map((channel, i) =>
+    Math.round(channel + (upper[1][i] - channel) * t),
+  );
+  return `#${rgb.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+
+export function spectralBv(spectral: string) {
+  const classLetter = spectralClass(spectral);
+  const anchors: Record<string, [number, number]> = {
+    O: [-0.33, -0.3],
+    B: [-0.3, -0.12],
+    A: [0, 0.25],
+    F: [0.3, 0.5],
+    G: [0.58, 0.78],
+    K: [0.8, 1.35],
+    M: [1.4, 2],
+    D: [0, 0.1],
+  };
+  const [start, end] = anchors[classLetter] ?? [0.58, 0.78];
+  const subtype = Number(spectral.match(/[OBAFGKM]\s*(\d(?:\.\d)?)/)?.[1] ?? 5);
+  return start + ((end - start) * Math.min(subtype, 9)) / 9;
+}
+
+// B-V (when available) gives each star an individual measured tint; the
+// spectral type provides a fallback for curated entries without a colour index.
+export function starColor(spectral: string, ci?: number) {
+  return bvColor(Number.isFinite(ci) ? (ci as number) : spectralBv(spectral));
+}
+
 export function starMarkerSize(spectral: string) {
   const sizes: Record<string, number> = {
     O: 0.3,
@@ -133,6 +185,7 @@ export type NearbyStar = {
   ra: number;
   dec: number;
   spectral: string;
+  ci?: number;
   description: string;
 };
 
@@ -366,7 +419,7 @@ const solarObjects: MapObject[] = [
 
 const starObjects: MapObject[] = nearbyStars.map((s) => ({
   id: s.id, name: s.name, en: s.en, kind: "star",
-  color: spectralColor(s.spectral), size: starMarkerSize(s.spectral),
+  color: starColor(s.spectral, s.ci), size: starMarkerSize(s.spectral),
   au: s.ly * AU_PER_LY, meta: `${s.ly.toFixed(2)} 光年 · ${s.spectral}`,
   description: s.description,
   stellar: stellarPosition(s.ly, s.ra, s.dec),
@@ -465,4 +518,4 @@ export const mapGroups = [
 ];
 
 export const solarRingsAU = [1, 10, 100];
-export const stellarRingsLY = [10, 20, 30, 40];
+export const stellarRingsLY = [10, 20, 30, 40, 50];

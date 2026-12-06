@@ -15,6 +15,7 @@ import {
   solarPosition,
   spectralClass,
   spectralColor,
+  starColor,
   starMarkerSize,
   stellarPosition,
 } from "../src/starMap.ts";
@@ -143,8 +144,8 @@ test("every constellation has a connected-line cover within the viewport", () =>
 
 test("3D map uses true linear distances, spectral colours and complete star data", () => {
   assert.equal(curatedStars.length, 38);
-  assert.equal(catalogStars.length, 420);
-  assert.equal(nearbyStars.length, 458);
+  assert.equal(catalogStars.length, 796);
+  assert.equal(nearbyStars.length, 834);
   assert.ok(nearbyStars.every((star, i) => i === 0 || star.ly >= nearbyStars[i - 1].ly));
   assert.equal(new Set(nearbyStars.map((star) => star.id)).size, nearbyStars.length);
   assert.deepEqual(solarPosition(2.5, 0), [2.5, 0, 0]);
@@ -158,10 +159,13 @@ test("3D map uses true linear distances, spectral colours and complete star data
     const placed = stellarPosition(star.ly, star.ra, star.dec);
     assert.ok(Math.abs(Math.hypot(...placed) - star.ly) < 1e-9, star.id);
   }
+  const starColors = new Set<string>();
   for (const star of mapObjects.filter((object) => object.kind === "star")) {
-    assert.ok(star.au > 0 && star.color === spectralColor(star.meta.split(" · ")[1]));
+    assert.ok(star.au > 0 && /^#[0-9a-f]{6}$/i.test(star.color));
     assert.ok(starMarkerSize(star.meta.split(" · ")[1]) > 0);
+    starColors.add(star.color);
   }
+  assert.ok(starColors.size > 30);
   assert.equal(spectralColor("M4V"), spectralColor("M7V"));
   assert.notEqual(spectralColor("M4V"), spectralColor("K2V"));
   assert.notEqual(spectralColor("A1V"), spectralColor("G2V"));
@@ -170,7 +174,9 @@ test("3D map uses true linear distances, spectral colours and complete star data
   assert.equal(spectralClass("sdM4"), "M");
   assert.equal(spectralClass("DA2"), "D");
   assert.equal(spectralClass("k"), "K");
-  assert.ok(nearbyStars.every((star) => star.ly <= 40.0001));
+  assert.notEqual(starColor("M0V", 0), starColor("M0V", 2));
+  assert.notEqual(starColor("M0V"), starColor("M6V"));
+  assert.ok(nearbyStars.every((star) => star.ly <= 50.0001));
   assert.ok(objectsIn("stars").every((o) => o.kind === "star" || o.kind === "sun"));
   assert.ok(objectsIn("inner").some((o) => o.kind === "planet"));
   assert.ok(objectsIn("inner").some((o) => o.kind === "spacecraft"));

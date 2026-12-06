@@ -222,12 +222,13 @@ function Body({
   const isStar = kind === "star";
   const isCraft = kind === "spacecraft";
   const highlighted = selected === id || hovered === id;
+  const glowScale = radius * (isSun ? (mode === "stars" ? 5 : 120) : 5);
   useFrame(({ camera }) => {
     if (!group.current) return;
     const scale =
       mode === "stars"
         ? 1
-        : THREE.MathUtils.clamp(camera.position.length() / 6, 1, 40);
+        : THREE.MathUtils.clamp(camera.position.length() / 6, 1, 8);
     group.current.scale.setScalar(scale);
   });
   return (
@@ -260,7 +261,7 @@ function Body({
         )}
       </mesh>
       {(isSun || isStar) && (
-        <sprite scale={[radius * 5, radius * 5, 1]} raycast={() => {}}>
+        <sprite scale={[glowScale, glowScale, 1]} raycast={() => {}}>
           <spriteMaterial
             map={glow}
             color={color}
@@ -296,7 +297,11 @@ function Body({
       )}
       {highlighted && (
         <sprite
-          scale={[radius * 7 + 0.45, radius * 7 + 0.45, 1]}
+          scale={[
+            mode === "stars" ? 0.6 : 0.16,
+            mode === "stars" ? 0.6 : 0.16,
+            1,
+          ]}
           raycast={() => {}}
         >
           <spriteMaterial
@@ -311,7 +316,7 @@ function Body({
         </sprite>
       )}
       <mesh>
-        <sphereGeometry args={[Math.max(radius * 2.6, 0.22), 12, 8]} />
+        <sphereGeometry args={[Math.max(radius * 2.6, 0.05), 12, 8]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
     </group>
@@ -561,7 +566,8 @@ export default function GalacticMap() {
         </h1>
         <p>
           拖动旋转，滚轮或按钮缩放，点击天体或右侧索引查看资料。轨道距离与恒星距离按真实比例绘制；
-          行星轨道角度、天体尺寸与航天器位置为教学示意，恒星颜色按光谱型近似。
+          行星尺寸按真实相对大小整体放大显示，太阳以光晕示意；轨道角度与航天器位置为教学示意，
+          恒星颜色按光谱型近似。
         </p>
       </header>
 
@@ -743,7 +749,7 @@ export default function GalacticMap() {
                       日球层顶约 120 AU
                     </span>
                     <span className="legend-note">
-                      参考环 1 / 10 / 100 AU · 天体尺寸放大
+                      参考环 1 / 10 / 100 AU · 行星尺寸按真实比例放大
                     </span>
                   </>
                 )}
@@ -821,8 +827,8 @@ export default function GalacticMap() {
           NASA Planetary Fact Sheet
         </a>
         ；恒星距离、坐标与光谱型参考 NASA、ESA 与 Gaia 公开资料；航天器位置取任务节点与近年距离的
-        近似值，参考资料见对应任务档案。轨道与恒星距离为真实比例；轨道角度、天体尺寸与标记大小为显示
-        示意，恒星颜色按光谱型近似，不用于导航或实时观测。
+        近似值，参考资料见对应任务档案。轨道与恒星距离为真实比例；行星尺寸按真实相对大小整体放大，
+        太阳以光晕示意，轨道角度与航天器标记为显示示意；恒星颜色按光谱型近似，不用于导航或实时观测。
       </p>
     </div>
   );

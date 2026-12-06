@@ -170,4 +170,12 @@ test("3D map uses true linear distances, spectral colours and complete star data
   assert.ok(objectsIn("heliosphere").some((o) => o.id === "voyager-1"));
   assert.equal(mapObjects.filter((object) => object.kind === "spacecraft").length, 9);
   assert.ok(Math.abs(mapObjects.find((o) => o.id === "alpha-centauri")!.au - 4.37 * AU_PER_LY) < 1e-6);
+  const earth = mapObjects.find((o) => o.id === "earth")!;
+  const jupiter = mapObjects.find((o) => o.id === "jupiter")!;
+  const saturn = mapObjects.find((o) => o.id === "saturn")!;
+  const mercury = mapObjects.find((o) => o.id === "mercury")!;
+  assert.ok(Math.abs(jupiter.size / earth.size - 142984 / 12756) < 1e-9);
+  assert.ok(Math.abs(saturn.size / earth.size - 120536 / 12756) < 1e-9);
+  assert.ok(Math.abs(mercury.size / earth.size - 4879 / 12756) < 1e-9);
+  assert.ok(jupiter.size > earth.size && earth.size > mercury.size);
 });

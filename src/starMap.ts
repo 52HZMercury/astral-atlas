@@ -25,6 +25,10 @@ export type SceneObject = MapObject & {
 };
 
 export const AU_PER_LY = 63241.077;
+const AU_KM = 149_597_870.7;
+// Planet radii stay in true proportion to each other, enlarged as a group so
+// they remain visible next to true-distance orbits. The Sun is drawn as a glow.
+const PLANET_SIZE_BOOST = 400;
 const OBLIQUITY = (23.4392911 * Math.PI) / 180;
 
 export const solarPosition = (
@@ -324,8 +328,8 @@ const nasaPlanetSlugs = [
 ];
 
 const sun: MapObject = {
-  id: "sun", name: "太阳", en: "SUN", kind: "sun", color: "#ffcf87", size: 0.09,
-  starSize: 0.26, au: 0,
+  id: "sun", name: "太阳", en: "SUN", kind: "sun", color: "#ffcf87",
+  size: 696_340 / 2 / AU_KM, starSize: 0.26, au: 0,
   meta: "太阳系中心 · G2V 主序星",
   description: "太阳系的引力中心与主要光源，也是离我们最近的恒星。",
   link: { href: "https://science.nasa.gov/sun/", label: "NASA 太阳档案", external: true },
@@ -338,7 +342,7 @@ const solarObjects: MapObject[] = [
     const au = p.distance / 149.5978707;
     return {
       id: p.en.toLowerCase(), name: p.name, en: p.en, kind: "planet", color: p.color,
-      size: 0.016 + Math.log10(p.diameter / 1000) * 0.022, au,
+      size: (p.diameter / 2 / AU_KM) * PLANET_SIZE_BOOST, au,
       meta: `${au.toFixed(2)} AU · 轨道半长轴 · 直径 ${p.diameter.toLocaleString("en-US")} km`,
       description: p.text,
       link: { href: `https://science.nasa.gov/${nasaPlanetSlugs[i]}/`, label: "NASA 天体档案", external: true },
@@ -414,7 +418,7 @@ const spacecraftDefs: SpacecraftDef[] = [
 ];
 
 const spacecraftObjects: MapObject[] = spacecraftDefs.map((s) => ({
-  ...s, kind: "spacecraft", color: "#e06236", size: 0.025,
+  ...s, kind: "spacecraft", color: "#e06236", size: 0.007,
   link: { href: `#/articles/${s.slug}`, label: "阅读任务档案" },
   solar:
     s.ra !== undefined && s.dec !== undefined
